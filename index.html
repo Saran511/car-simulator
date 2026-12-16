@@ -1,0 +1,2789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Ultimate Drive World — 3D Open-World Driving Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090c12;
+      font-family: 'Inter', sans-serif;
+      color: #f1f5f9;
+    }
+    .font-hud {
+      font-family: 'Rajdhani', sans-serif;
+    }
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* Custom metallic glass panels inspired by UE5 / automotive cockpit UI */
+    .ue-panel {
+      background: linear-gradient(145deg, rgba(16, 21, 31, 0.88), rgba(10, 14, 22, 0.94));
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .ue-btn {
+      background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      transition: all 0.16s ease;
+    }
+    .ue-btn:hover {
+      border-color: #38bdf8;
+      background: linear-gradient(180deg, rgba(37, 52, 74, 0.96), rgba(18, 28, 49, 0.98));
+      transform: translateY(-1px);
+    }
+    .ue-btn:active {
+      transform: translateY(1px);
+    }
+    .ue-btn-primary {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      border: 1px solid rgba(125, 211, 252, 0.45);
+      box-shadow: 0 4px 18px rgba(14, 165, 233, 0.35);
+    }
+    .ue-btn-primary:hover {
+      background: linear-gradient(135deg, #0ea5e9, #3b82f6);
+      box-shadow: 0 6px 22px rgba(14, 165, 233, 0.5);
+    }
+    .ue-btn-amber {
+      background: linear-gradient(135deg, #d97706, #b45309);
+      border: 1px solid rgba(252, 211, 77, 0.4);
+    }
+    .ue-btn-amber:hover {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+    }
+    /* Scrollbar styling for modals */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(56, 189, 248, 0.7);
+    }
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 0.85; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.03); }
+    }
+    .animate-pulse-glow {
+      animation: pulseGlow 2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body>
+  <!-- Main 3D WebGL Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Toast / Notification Banner -->
+  <div id="toastContainer" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2 pointer-events-none w-full max-w-md px-4"></div>
+
+  <!-- Top HUD Bar -->
+  <header id="topHud" class="fixed top-0 left-0 right-0 z-30 p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Left: Brand, Level & Progression -->
+    <div class="ue-panel rounded-xl px-3.5 py-2 flex items-center gap-3 pointer-events-auto">
+      <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center font-hud font-bold text-xl text-white shadow-lg border border-sky-300/30">
+        <span id="hudLevel">1</span>
+      </div>
+      <div class="min-w-[130px] sm:min-w-[170px]">
+        <div class="flex items-center justify-between text-xs font-semibold tracking-wider uppercase text-slate-300">
+          <span>Driver Rank</span>
+          <span id="hudXpText" class="text-sky-400 font-hud text-sm">0 / 500 XP</span>
+        </div>
+        <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden mt-1 border border-slate-700/70">
+          <div id="hudXpBar" class="h-full bg-gradient-to-r from-sky-400 to-blue-500 transition-all duration-300" style="width: 0%"></div>
+        </div>
+        <div class="flex items-center justify-between mt-1 text-[11px] text-slate-400">
+          <span id="hudZoneLabel" class="text-emerald-400 font-medium">● City Center</span>
+          <span id="hudLandmarks" class="text-amber-300">★ 0/6</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center: Active Mission Tracker -->
+    <div id="activeMissionHud" class="ue-panel rounded-xl px-4 py-2 hidden items-center gap-4 pointer-events-auto border-sky-500/40">
+      <div>
+        <div class="flex items-center gap-2">
+          <span id="missionBadge" class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30">MISSION</span>
+          <span id="missionTitleHud" class="font-bold text-sm text-white">Taxi Fare</span>
+        </div>
+        <p id="missionObjectiveHud" class="text-xs text-slate-300 mt-0.5">Drive to the pickup zone</p>
+      </div>
+      <div class="flex items-center gap-3 border-l border-slate-700/80 pl-3">
+        <div class="text-right">
+          <div class="text-[10px] uppercase text-slate-400">Distance</div>
+          <div id="missionDistHud" class="font-hud font-bold text-base text-amber-400">0 m</div>
+        </div>
+        <div id="missionTimerBox" class="text-right">
+          <div class="text-[10px] uppercase text-slate-400">Time</div>
+          <div id="missionTimerHud" class="font-hud font-bold text-base text-emerald-400">60s</div>
+        </div>
+        <button id="btnCancelMission" title="Cancel Mission" class="p-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/40 text-rose-300 border border-rose-500/30 text-xs font-bold">✕</button>
+      </div>
+    </div>
+
+    <!-- Right: Wallet, Environment Controls & Quick Menus -->
+    <div class="flex items-center gap-2 pointer-events-auto flex-wrap justify-end">
+      <!-- Wallet -->
+      <div class="ue-panel rounded-xl px-3.5 py-2 flex items-center gap-2">
+        <span class="text-emerald-400 font-bold text-base">$</span>
+        <span id="hudMoney" class="font-hud font-bold text-xl text-white tracking-wide">15,000</span>
+      </div>
+
+      <!-- Daily Reward -->
+      <button id="btnDailyReward" class="ue-btn-amber rounded-xl px-3 py-2 text-xs font-bold text-white flex items-center gap-1.5 shadow-lg">
+        <span>🎁</span>
+        <span class="hidden sm:inline">Daily Bonus</span>
+      </button>
+
+      <!-- Time & Weather Cycle Toggles -->
+      <div class="ue-panel rounded-xl p-1 flex items-center gap-1">
+        <button id="btnCycleTime" title="Cycle Time of Day (Dawn/Noon/Sunset/Night)" class="ue-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1 text-amber-300">
+          <span id="timeIcon">☀️</span>
+          <span id="timeLabel" class="hidden md:inline">Noon</span>
+        </button>
+        <button id="btnCycleWeather" title="Cycle Weather (Clear/Rain/Fog)" class="ue-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold flex items-center gap-1 text-sky-300">
+          <span id="weatherIcon">🌤️</span>
+          <span id="weatherLabel" class="hidden md:inline">Clear</span>
+        </button>
+      </div>
+
+      <!-- Garage & Missions Buttons -->
+      <button id="btnOpenGarage" class="ue-btn-primary rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+        <span>🏎️</span>
+        <span>Garage</span>
+        <span class="hidden lg:inline text-[10px] opacity-75 bg-black/30 px-1.5 py-0.5 rounded">[G]</span>
+      </button>
+      <button id="btnOpenMissions" class="ue-btn rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+        <span>🎯</span>
+        <span>Jobs</span>
+        <span class="hidden lg:inline text-[10px] opacity-75 bg-black/30 px-1.5 py-0.5 rounded">[M]</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Context Action Prompt (e.g., Refuel at Gas Station, Enter Garage, Discover Landmark) -->
+  <div id="contextPrompt" class="fixed bottom-44 left-1/2 -translate-x-1/2 z-30 hidden">
+    <button id="btnContextAction" class="ue-panel border-amber-400/60 rounded-full px-5 py-2.5 flex items-center gap-2.5 shadow-2xl animate-pulse-glow">
+      <span class="px-2 py-0.5 rounded bg-amber-400 text-slate-950 font-extrabold text-xs">E</span>
+      <span id="contextPromptText" class="font-semibold text-sm text-white">Refuel Vehicle ($50)</span>
+    </button>
+  </div>
+
+  <!-- Bottom Left: Minimap & Controls Helper -->
+  <div class="fixed bottom-4 left-4 z-30 flex items-end gap-3 pointer-events-none">
+    <div class="ue-panel rounded-2xl p-2 pointer-events-auto relative">
+      <canvas id="minimapCanvas" width="164" height="164" class="rounded-xl bg-slate-950 block"></canvas>
+      <div class="absolute top-3 left-3 bg-slate-950/80 px-2 py-0.5 rounded text-[10px] font-bold tracking-wider uppercase text-slate-300 border border-slate-700/60">
+        10 KM² MAP
+      </div>
+      <div class="flex items-center justify-between text-[10px] text-slate-400 mt-1.5 px-1">
+        <span><span class="text-sky-400">●</span> You</span>
+        <span><span class="text-amber-400">●</span> Fuel</span>
+        <span><span class="text-emerald-400">●</span> Job</span>
+        <span><span class="text-purple-400">★</span> Spot</span>
+      </div>
+    </div>
+
+    <!-- Desktop Quick Hotkeys Legend -->
+    <div class="ue-panel rounded-xl px-3 py-2.5 hidden xl:flex flex-col gap-1 text-[11px] text-slate-300 pointer-events-auto">
+      <div class="font-bold text-slate-100 uppercase tracking-wider text-[10px] mb-0.5 text-sky-400">Controls</div>
+      <div><span class="text-white font-semibold">WASD / Arrows</span> — Drive & Steer</div>
+      <div><span class="text-white font-semibold">SPACE</span> — Handbrake / Drift</div>
+      <div><span class="text-white font-semibold">C</span> — Camera (<span id="camModeLabel" class="text-sky-300">Chase</span>)</div>
+      <div><span class="text-white font-semibold">L</span> — Headlights / Police Siren</div>
+      <div><span class="text-white font-semibold">R</span> — Reset Car to Road</div>
+      <div class="pt-1 flex gap-1.5">
+        <button id="btnToggleTouch" class="ue-btn rounded px-2 py-1 text-[10px] font-semibold text-slate-200 w-full">Toggle Touch Pad</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Right: Digital Automotive Speedometer Cluster -->
+  <div class="fixed bottom-4 right-4 z-30 pointer-events-none flex flex-col items-end gap-2">
+    <!-- Quick Action Pills (Camera, Lights, Reset) -->
+    <div class="flex items-center gap-1.5 pointer-events-auto">
+      <button id="btnCamToggle" class="ue-panel ue-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-200" title="Switch Camera [C]">🎥 Cam</button>
+      <button id="btnLightsToggle" class="ue-panel ue-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold text-amber-300" title="Headlights / Siren [L]">💡 Lights</button>
+      <button id="btnResetCar" class="ue-panel ue-btn rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-200" title="Recover to Nearest Road [R]">🔄 Reset</button>
+    </div>
+
+    <!-- Main Cluster -->
+    <div class="ue-panel rounded-2xl px-4 py-3 min-w-[215px] sm:min-w-[245px] pointer-events-auto">
+      <div class="flex items-center justify-between border-b border-slate-700/60 pb-1.5 mb-2">
+        <div>
+          <div id="hudVehicleName" class="font-bold text-xs sm:text-sm text-white truncate max-w-[145px]">Apex Sedan</div>
+          <div id="hudVehicleClass" class="text-[10px] uppercase tracking-wider text-sky-400 font-semibold">Car • Engine Lvl 1</div>
+        </div>
+        <div id="hudGear" class="w-8 h-8 rounded-lg bg-slate-800/90 border border-slate-600/60 flex items-center justify-center font-hud font-bold text-lg text-amber-400">
+          D
+        </div>
+      </div>
+
+      <div class="flex items-baseline justify-between">
+        <div class="flex items-baseline gap-1.5">
+          <span id="hudSpeed" class="font-hud font-bold text-4xl sm:text-5xl text-white tracking-tight">0</span>
+          <span class="text-xs font-bold text-slate-400 uppercase">KM/H</span>
+        </div>
+        <div class="text-right">
+          <div class="text-[10px] uppercase text-slate-400">Fuel</div>
+          <div id="hudFuelText" class="font-hud font-bold text-sm text-emerald-400">100%</div>
+        </div>
+      </div>
+
+      <!-- RPM / Throttle Bar -->
+      <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden mt-2 border border-slate-700/70">
+        <div id="hudRpmBar" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-rose-500 transition-all duration-75" style="width: 10%"></div>
+      </div>
+
+      <!-- Fuel Bar -->
+      <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden mt-1.5">
+        <div id="hudFuelBar" class="h-full bg-emerald-400 transition-all duration-200" style="width: 100%"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile / On-Screen Touch Driving Controls -->
+  <div id="touchControls" class="fixed bottom-44 left-4 right-4 z-30 flex justify-between items-end pointer-events-none md:hidden">
+    <!-- Left Steering -->
+    <div class="flex gap-2 pointer-events-auto">
+      <button id="touchLeft" class="ue-panel w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold text-white active:bg-sky-600/60">◀</button>
+      <button id="touchRight" class="ue-panel w-16 h-16 rounded-2xl flex items-center justify-center text-2xl font-bold text-white active:bg-sky-600/60">▶</button>
+    </div>
+    <!-- Right Pedals -->
+    <div class="flex gap-2 pointer-events-auto">
+      <button id="touchBrake" class="ue-panel w-14 h-16 rounded-2xl flex flex-col items-center justify-center text-xs font-bold text-rose-300 active:bg-rose-600/60">
+        <span>REV</span>
+        <span class="text-base">▼</span>
+      </button>
+      <button id="touchHandbrake" class="ue-panel w-14 h-16 rounded-2xl flex flex-col items-center justify-center text-xs font-bold text-amber-300 active:bg-amber-600/60">
+        <span>DRIFT</span>
+        <span class="text-base">⚡</span>
+      </button>
+      <button id="touchGas" class="ue-btn-primary w-16 h-20 rounded-2xl flex flex-col items-center justify-center text-xs font-bold text-white">
+        <span class="text-lg">▲</span>
+        <span>GAS</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- GARAGE MODAL -->
+  <div id="garageModal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-3 sm:p-6">
+    <div class="ue-panel rounded-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden border-slate-600/40">
+      <!-- Modal Header -->
+      <div class="px-5 py-4 border-b border-slate-700/70 flex items-center justify-between bg-slate-900/60">
+        <div class="flex items-center gap-3">
+          <span class="text-2xl">🏎️</span>
+          <div>
+            <h2 class="font-hud font-bold text-2xl text-white tracking-wide uppercase">Ultimate Garage & Tuning</h2>
+            <p class="text-xs text-slate-400">Buy, sell, customize body kits, paint, tires & engine stages</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="bg-slate-950/90 border border-slate-700 rounded-xl px-3.5 py-1.5 flex items-center gap-1.5">
+            <span class="text-emerald-400 font-bold">$</span>
+            <span id="garageWallet" class="font-hud font-bold text-lg text-white">15,000</span>
+          </div>
+          <button id="btnCloseGarage" class="ue-btn rounded-xl px-3.5 py-2 text-sm font-bold text-slate-200">✕ Close</button>
+        </div>
+      </div>
+
+      <!-- Category Filter Tabs -->
+      <div class="px-5 py-2.5 border-b border-slate-800 flex items-center gap-2 overflow-x-auto bg-slate-900/40">
+        <button data-cat="All" class="garage-cat-btn ue-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold text-white">All Roster (11)</button>
+        <button data-cat="Cars" class="garage-cat-btn ue-btn rounded-lg px-3 py-1.5 text-xs font-bold text-slate-300">Cars (5)</button>
+        <button data-cat="Utility" class="garage-cat-btn ue-btn rounded-lg px-3 py-1.5 text-xs font-bold text-slate-300">Utility (4)</button>
+        <button data-cat="Heavy" class="garage-cat-btn ue-btn rounded-lg px-3 py-1.5 text-xs font-bold text-slate-300">Heavy (2)</button>
+      </div>
+
+      <!-- Modal Content Grid -->
+      <div class="flex-1 overflow-y-auto p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Vehicle List (7 cols) -->
+        <div id="garageVehicleGrid" class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3 content-start"></div>
+
+        <!-- Selected Vehicle Inspector & Customization (5 cols) -->
+        <div class="lg:col-span-5 ue-panel rounded-xl p-4 flex flex-col justify-between bg-slate-900/70">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span id="inspClassBadge" class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30">Cars</span>
+                <h3 id="inspName" class="font-hud font-bold text-2xl text-white mt-1">Apex Sedan</h3>
+                <p id="inspDesc" class="text-xs text-slate-400 mt-0.5">Balanced daily commuter with reliable handling.</p>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] uppercase text-slate-400">Unlock Req</div>
+                <div id="inspUnlockLvl" class="font-hud font-bold text-base text-amber-400">Level 1</div>
+              </div>
+            </div>
+
+            <!-- Performance Bars -->
+            <div class="mt-4 space-y-2.5 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+              <div>
+                <div class="flex justify-between text-xs mb-1"><span class="text-slate-400">Top Speed</span><span id="statSpeedVal" class="font-bold text-white">165 km/h</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="statSpeedBar" class="h-full bg-sky-400" style="width: 55%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1"><span class="text-slate-400">Acceleration</span><span id="statAccelVal" class="font-bold text-white">6.2/10</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="statAccelBar" class="h-full bg-emerald-400" style="width: 62%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1"><span class="text-slate-400">Handling & Grip</span><span id="statHandleVal" class="font-bold text-white">6.8/10</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="statHandleBar" class="h-full bg-amber-400" style="width: 68%"></div></div>
+              </div>
+              <div>
+                <div class="flex justify-between text-xs mb-1"><span class="text-slate-400">Off-Road & Toughness</span><span id="statOffroadVal" class="font-bold text-white">5.0/10</span></div>
+                <div class="h-1.5 bg-slate-800 rounded-full overflow-hidden"><div id="statOffroadBar" class="h-full bg-purple-400" style="width: 50%"></div></div>
+              </div>
+            </div>
+
+            <!-- Customization Controls (Visible when owned) -->
+            <div id="customizerSection" class="mt-4 space-y-3">
+              <!-- Paint Swatches -->
+              <div>
+                <div class="text-xs font-semibold text-slate-300 mb-1.5">Paint Color</div>
+                <div id="paintSwatches" class="flex flex-wrap gap-2"></div>
+              </div>
+
+              <!-- Engine Upgrade -->
+              <div class="flex items-center justify-between bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
+                <div>
+                  <div class="text-xs font-bold text-white">Engine Tuning</div>
+                  <div id="engineLvlLabel" class="text-[11px] text-sky-400">Stage 1 / 5</div>
+                </div>
+                <button id="btnUpgradeEngine" class="ue-btn rounded-lg px-3 py-1.5 text-xs font-bold text-emerald-300">Upgrade ($1,200)</button>
+              </div>
+
+              <!-- Tire Compound -->
+              <div class="flex items-center justify-between bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
+                <div>
+                  <div class="text-xs font-bold text-white">Tire Compound</div>
+                  <div id="tireTypeLabel" class="text-[11px] text-amber-300">Street All-Season</div>
+                </div>
+                <button id="btnCycleTires" class="ue-btn rounded-lg px-3 py-1.5 text-xs font-bold text-white">Swap ($600)</button>
+              </div>
+
+              <!-- Body Kit -->
+              <div class="flex items-center justify-between bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
+                <div>
+                  <div class="text-xs font-bold text-white">Body Kit & Aero</div>
+                  <div id="bodyKitLabel" class="text-[11px] text-purple-300">Factory Stock</div>
+                </div>
+                <button id="btnCycleBodyKit" class="ue-btn rounded-lg px-3 py-1.5 text-xs font-bold text-white">Install ($900)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Primary Vehicle Action Buttons -->
+          <div class="mt-5 pt-3 border-t border-slate-800 flex items-center gap-2">
+            <button id="btnPrimaryVehicleAction" class="ue-btn-primary flex-1 rounded-xl py-2.5 text-sm font-bold text-white">Select & Drive</button>
+            <button id="btnSellVehicle" class="ue-btn rounded-xl px-3.5 py-2.5 text-xs font-bold text-rose-300 hidden">Sell</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MISSIONS & WORLD DISPATCH MODAL -->
+  <div id="missionsModal" class="fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-md hidden items-center justify-center p-3 sm:p-6">
+    <div class="ue-panel rounded-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden border-slate-600/40">
+      <div class="px-5 py-4 border-b border-slate-700/70 flex items-center justify-between bg-slate-900/60">
+        <div class="flex items-center gap-3">
+          <span class="text-2xl">🎯</span>
+          <div>
+            <h2 class="font-hud font-bold text-2xl text-white tracking-wide uppercase">Jobs, Missions & Exploration</h2>
+            <p class="text-xs text-slate-400">Complete contracts across the 10 km² map to earn Cash, XP, and unlock vehicles</p>
+          </div>
+        </div>
+        <button id="btnCloseMissions" class="ue-btn rounded-xl px-3.5 py-2 text-sm font-bold text-slate-200">✕ Close</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-4" id="missionsGrid"></div>
+    </div>
+  </div>
+
+  <!-- WELCOME / ONBOARDING OVERLAY -->
+  <div id="welcomeOverlay" class="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-lg flex items-center justify-center p-4">
+    <div class="ue-panel rounded-3xl max-w-2xl w-full p-6 sm:p-8 border-sky-500/30 shadow-2xl">
+      <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold uppercase tracking-wider mb-3">
+        <span>UE5-Inspired WebGL Prototype</span>
+        <span>•</span>
+        <span>10 km² Starter World</span>
+      </div>
+      <h1 class="font-hud font-bold text-4xl sm:text-5xl text-white tracking-tight">ULTIMATE DRIVE WORLD</h1>
+      <p class="text-slate-300 text-sm sm:text-base mt-2 leading-relaxed">
+        Explore four interconnected zones—<span class="text-sky-400 font-semibold">City Center</span>, <span class="text-emerald-400 font-semibold">Mountain Switchbacks</span>, <span class="text-cyan-300 font-semibold">River & Fishing Village</span>, and <span class="text-amber-300 font-semibold">Residential Suburbs</span>. Collect 11 vehicles, customize performance & body kits, and complete dynamic jobs.
+      </p>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-5">
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-sky-400 font-bold text-xs uppercase">Drive</div>
+          <div class="text-white font-semibold text-sm mt-0.5">WASD / Arrows</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-amber-400 font-bold text-xs uppercase">Drift / Brake</div>
+          <div class="text-white font-semibold text-sm mt-0.5">Spacebar</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-emerald-400 font-bold text-xs uppercase">Garage & Jobs</div>
+          <div class="text-white font-semibold text-sm mt-0.5">[G] & [M] Keys</div>
+        </div>
+        <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-3">
+          <div class="text-purple-400 font-bold text-xs uppercase">Camera & Lights</div>
+          <div class="text-white font-semibold text-sm mt-0.5">[C] & [L] Keys</div>
+        </div>
+      </div>
+
+      <div class="mt-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+        <div class="text-xs text-slate-400">Progress auto-saves locally to your browser.</div>
+        <button id="btnStartGame" class="ue-btn-primary w-full sm:w-auto px-8 py-3.5 rounded-xl font-hud font-bold text-xl text-white tracking-wider uppercase shadow-xl">
+          Enter World →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      // =========================================================================
+      // 1. GAME DATA & LAUNCH VEHICLE ROSTER (11 VEHICLES ACROSS 3 CLASSES)
+      // =========================================================================
+      const VEHICLES = [
+        // CARS
+        {
+          id: "sedan",
+          name: "Apex GT Sedan",
+          category: "Cars",
+          price: 0,
+          unlockLevel: 1,
+          desc: "Agile 4-door sport sedan. Reliable city & highway cruiser.",
+          topSpeed: 175,
+          accel: 6.4,
+          handling: 7.0,
+          offroad: 4.8,
+          mass: 1450,
+          dimensions: { w: 2.0, h: 1.42, l: 4.5 },
+          defaultColor: "#38bdf8",
+          role: "civilian"
+        },
+        {
+          id: "hatchback",
+          name: "Volt RS Hatchback",
+          category: "Cars",
+          price: 4500,
+          unlockLevel: 2,
+          desc: "Nimble hot-hatch built for tight corners and rapid urban deliveries.",
+          topSpeed: 185,
+          accel: 7.2,
+          handling: 8.1,
+          offroad: 5.2,
+          mass: 1220,
+          dimensions: { w: 1.9, h: 1.42, l: 4.05 },
+          defaultColor: "#f43f5e",
+          role: "civilian"
+        },
+        {
+          id: "suv",
+          name: "Kodiak Trail SUV",
+          category: "Cars",
+          price: 9500,
+          unlockLevel: 4,
+          desc: "All-wheel-drive luxury SUV engineered for mountain dirt tracks.",
+          topSpeed: 180,
+          accel: 6.6,
+          handling: 6.5,
+          offroad: 8.6,
+          mass: 2150,
+          dimensions: { w: 2.18, h: 1.75, l: 4.75 },
+          defaultColor: "#10b981",
+          role: "civilian"
+        },
+        {
+          id: "sports",
+          name: "Vipera V8 Coupe",
+          category: "Cars",
+          price: 22000,
+          unlockLevel: 8,
+          desc: "Rear-wheel-drive twin-turbo coupe with razor-sharp steering.",
+          topSpeed: 235,
+          accel: 8.6,
+          handling: 8.8,
+          offroad: 3.5,
+          mass: 1380,
+          dimensions: { w: 2.06, h: 1.28, l: 4.45 },
+          defaultColor: "#f59e0b",
+          role: "civilian"
+        },
+        {
+          id: "supercar",
+          name: "Hyperion Stradale",
+          category: "Cars",
+          price: 55000,
+          unlockLevel: 15,
+          desc: "Mid-engine carbon hypercar dominating straightaways and canyon curves.",
+          topSpeed: 295,
+          accel: 9.7,
+          handling: 9.5,
+          offroad: 2.5,
+          mass: 1290,
+          dimensions: { w: 2.12, h: 1.18, l: 4.55 },
+          defaultColor: "#a855f7",
+          role: "civilian"
+        },
+
+        // UTILITY VEHICLES
+        {
+          id: "pickup",
+          name: "Titan 4x4 Pickup",
+          category: "Utility",
+          price: 7500,
+          unlockLevel: 3,
+          desc: "High-clearance off-road utility truck with heavy torque.",
+          topSpeed: 168,
+          accel: 6.1,
+          handling: 6.0,
+          offroad: 9.2,
+          mass: 2350,
+          dimensions: { w: 2.2, h: 1.82, l: 5.2 },
+          defaultColor: "#d97706",
+          role: "utility"
+        },
+        {
+          id: "tow",
+          name: "Atlas Recovery Tow",
+          category: "Utility",
+          price: 12000,
+          unlockLevel: 5,
+          desc: "Heavy-duty wrecker truck with amber beacon & Car Recovery bonus (+25% cash).",
+          topSpeed: 155,
+          accel: 5.5,
+          handling: 5.6,
+          offroad: 7.8,
+          mass: 3100,
+          dimensions: { w: 2.3, h: 2.05, l: 5.7 },
+          defaultColor: "#eab308",
+          role: "tow"
+        },
+        {
+          id: "ambulance",
+          name: "Metro Rescue EMS",
+          category: "Utility",
+          price: 16000,
+          unlockLevel: 7,
+          desc: "High-priority medical response unit with emergency lightbar & sirens.",
+          topSpeed: 178,
+          accel: 6.8,
+          handling: 6.4,
+          offroad: 6.5,
+          mass: 2900,
+          dimensions: { w: 2.28, h: 2.25, l: 5.6 },
+          defaultColor: "#f8fafc",
+          role: "emergency"
+        },
+        {
+          id: "police",
+          name: "Interceptor PPV",
+          category: "Utility",
+          price: 18500,
+          unlockLevel: 6,
+          desc: "Pursuit-rated police cruiser with red/blue strobes & Police Chase bonus (+25% cash).",
+          topSpeed: 225,
+          accel: 8.4,
+          handling: 8.3,
+          offroad: 6.0,
+          mass: 1680,
+          dimensions: { w: 2.04, h: 1.46, l: 4.65 },
+          defaultColor: "#1e293b",
+          role: "police"
+        },
+
+        // HEAVY VEHICLES
+        {
+          id: "bus",
+          name: "MetroLink Transit Bus",
+          category: "Heavy",
+          price: 24000,
+          unlockLevel: 10,
+          desc: "Full-size city passenger coach. Massive momentum and Taxi/Transit payout boost.",
+          topSpeed: 135,
+          accel: 4.3,
+          handling: 4.6,
+          offroad: 4.0,
+          mass: 6500,
+          dimensions: { w: 2.55, h: 2.85, l: 8.8 },
+          defaultColor: "#0284c7",
+          role: "heavy"
+        },
+        {
+          id: "truck",
+          name: "Goliath Freight Hauler",
+          category: "Heavy",
+          price: 35000,
+          unlockLevel: 12,
+          desc: "Long-haul commercial cargo truck granting +35% payout on Delivery jobs.",
+          topSpeed: 145,
+          accel: 4.8,
+          handling: 4.5,
+          offroad: 6.8,
+          mass: 7800,
+          dimensions: { w: 2.6, h: 3.1, l: 8.4 },
+          defaultColor: "#dc2626",
+          role: "cargo"
+        }
+      ];
+
+      const PAINT_COLORS = [
+        "#38bdf8", "#f43f5e", "#10b981", "#f59e0b", "#a855f7",
+        "#f8fafc", "#1e293b", "#ec4899", "#06b6d4", "#84cc16"
+      ];
+
+      const TIRE_TYPES = [
+        { name: "Street All-Season", gripBonus: 0, offroadBonus: 0 },
+        { name: "Track Slicks", gripBonus: 1.4, offroadBonus: -1.0 },
+        { name: "All-Terrain Mud", gripBonus: -0.3, offroadBonus: 2.5 }
+      ];
+
+      const BODY_KITS = [
+        { name: "Factory Stock", speedBonus: 0, aeroBonus: 0 },
+        { name: "Street Aero Kit", speedBonus: 6, aeroBonus: 0.5 },
+        { name: "Track GT Wing", speedBonus: 12, aeroBonus: 1.1 },
+        { name: "Off-Road Baja Rig", speedBonus: 3, aeroBonus: 0.8 }
+      ];
+
+      const MISSIONS_CATALOG = [
+        {
+          id: "taxi",
+          title: "Taxi Driver Dispatch",
+          tag: "PASSENGER",
+          tagColor: "bg-amber-500/20 text-amber-300 border-amber-400/30",
+          desc: "Pick up a waiting passenger in the City or Residential district and deliver them safely before the timer runs out.",
+          baseCash: 1200,
+          baseXp: 180
+        },
+        {
+          id: "delivery",
+          title: "Express Cargo Delivery",
+          tag: "LOGISTICS",
+          tagColor: "bg-sky-500/20 text-sky-300 border-sky-400/30",
+          desc: "Collect freight from the City Depot and haul it across bridges to the Fishing Village or Mountain Outpost.",
+          baseCash: 1500,
+          baseXp: 220
+        },
+        {
+          id: "police",
+          title: "High-Speed Police Chase",
+          tag: "PURSUIT",
+          tagColor: "bg-rose-500/20 text-rose-300 border-rose-400/30",
+          desc: "Intercept a fleeing street racer! Stay within 28 meters of the suspect vehicle to fill the arrest meter.",
+          baseCash: 2200,
+          baseXp: 320
+        },
+        {
+          id: "recovery",
+          title: "Roadside Car Recovery",
+          tag: "TOW / RESCUE",
+          tagColor: "bg-emerald-500/20 text-emerald-300 border-emerald-400/30",
+          desc: "Locate a stranded vehicle on the mountain trails or riverside road and escort/tow it back to the City Garage.",
+          baseCash: 1850,
+          baseXp: 260
+        }
+      ];
+
+      // Scenic Landmarks for Exploration Progression
+      const LANDMARKS = [
+        { id: "lm_showroom", name: "Horizon Car Showroom", zone: "City Area", x: 115, z: -95, cash: 800, xp: 150 },
+        { id: "lm_gas", name: "Apex Central Gas Station", zone: "City Area", x: -95, z: -75, cash: 600, xp: 120 },
+        { id: "lm_peak", name: "Eagle Summit Viewpoint", zone: "Mountain Area", x: -340, z: -340, cash: 1500, xp: 300 },
+        { id: "lm_bridge", name: "Grand Arch River Bridge", zone: "River Area", x: 0, z: 165, cash: 900, xp: 180 },
+        { id: "lm_fishing", name: "Harbor Pier Fishing Village", zone: "River Area", x: 290, z: 220, cash: 1100, xp: 210 },
+        { id: "lm_suburb", name: "Oakridge Residential Plaza", zone: "Residential Area", x: -250, z: 290, cash: 850, xp: 160 }
+      ];
+
+      // =========================================================================
+      // 2. PERSISTENT PLAYER SAVE STATE (LOCALSTORAGE)
+      // =========================================================================
+      const SAVE_KEY = "ultimate_drive_world_save_v1";
+
+      function createDefaultSave() {
+        return {
+          money: 15000,
+          level: 1,
+          xp: 0,
+          selectedVehicleId: "sedan",
+          ownedVehicles: {
+            sedan: {
+              color: "#38bdf8",
+              engineLevel: 1,
+              tireIndex: 0,
+              bodyKitIndex: 0
+            }
+          },
+          discoveredLandmarks: [],
+          lastDailyClaim: 0
+        };
+      }
+
+      let playerState = loadSave();
+
+      function loadSave() {
+        try {
+          const raw = localStorage.getItem(SAVE_KEY);
+          if (!raw) return createDefaultSave();
+          const parsed = JSON.parse(raw);
+          return Object.assign(createDefaultSave(), parsed);
+        } catch (e) {
+          console.warn("Save load fallback:", e);
+          return createDefaultSave();
+        }
+      }
+
+      function saveGame() {
+        try {
+          localStorage.setItem(SAVE_KEY, JSON.stringify(playerState));
+        } catch (e) {
+          console.warn("Save write failed:", e);
+        }
+      }
+
+      function xpRequiredForLevel(lvl) {
+        return 400 + lvl * 150;
+      }
+
+      function awardRewards(cash, xp, reason) {
+        playerState.money += Math.round(cash);
+        playerState.xp += Math.round(xp);
+
+        let leveledUp = false;
+        while (playerState.level < 50 && playerState.xp >= xpRequiredForLevel(playerState.level)) {
+          playerState.xp -= xpRequiredForLevel(playerState.level);
+          playerState.level += 1;
+          leveledUp = true;
+        }
+
+        saveGame();
+        updateHudStats();
+
+        if (reason) {
+          showToast(`${reason}: +$${Math.round(cash).toLocaleString()} & +${Math.round(xp)} XP`, "success");
+        }
+        if (leveledUp) {
+          showToast(`🎉 LEVEL UP! You reached Driver Level ${playerState.level}!`, "level");
+        }
+      }
+
+      // =========================================================================
+      // 3. UI TOAST NOTIFICATIONS
+      // =========================================================================
+      function showToast(message, type = "info") {
+        const container = document.getElementById("toastContainer");
+        const el = document.createElement("div");
+        const borderClass =
+          type === "success" ? "border-emerald-400/60 text-emerald-200" :
+          type === "level" ? "border-amber-400/80 text-amber-200" :
+          type === "warn" ? "border-rose-400/60 text-rose-200" :
+          "border-sky-400/50 text-slate-100";
+
+        el.className = `ue-panel rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-2xl border ${borderClass} transition-all duration-300 transform translate-y-0 opacity-100`;
+        el.textContent = message;
+        container.appendChild(el);
+
+        setTimeout(() => {
+          el.style.opacity = "0";
+          el.style.transform = "translateY(-10px)";
+          setTimeout(() => el.remove(), 300);
+        }, 3200);
+      }
+
+      // =========================================================================
+      // 4. THREE.JS SCENE, RENDERER, LIGHTING & ENVIRONMENT SETUP
+      // =========================================================================
+      const canvas = document.getElementById("gameCanvas");
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x7dd3fc);
+      scene.fog = new THREE.FogExp2(0x93c5fd, 0.0014);
+
+      const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.4, 1400);
+
+      // Lighting (Sun/Moon Directional + Hemisphere + Ambient)
+      const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x334155, 0.75);
+      scene.add(hemiLight);
+
+      const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+      sunLight.position.set(180, 260, 140);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.width = 2048;
+      sunLight.shadow.mapSize.height = 2048;
+      sunLight.shadow.camera.near = 20;
+      sunLight.shadow.camera.far = 750;
+      const shadowBound = 240;
+      sunLight.shadow.camera.left = -shadowBound;
+      sunLight.shadow.camera.right = shadowBound;
+      sunLight.shadow.camera.top = shadowBound;
+      sunLight.shadow.camera.bottom = -shadowBound;
+      sunLight.shadow.bias = -0.0005;
+      scene.add(sunLight);
+      scene.add(sunLight.target);
+
+      // =========================================================================
+      // 5. 10 KM² TERRAIN HEIGHTFIELD & 4 ZONES ARCHITECTURE
+      // =========================================================================
+      // World spans X: [-500, 500], Z: [-500, 500] (1000m x 1000m scaled 10 km² feel)
+      // Zone Layout:
+      // - North-East (X > -50, Z < 120): CITY AREA (Flat asphalt grid, skyscrapers, Gas Station, Showroom)
+      // - North-West (X < -120, Z < 80): MOUNTAIN AREA (Elevated hills, winding hill road, dirt tracks, Lookout)
+      // - East-South-East (Z between 110 and 240): RIVER AREA (Water channel, arched bridges, lakeside road, Fishing Village)
+      // - South-West (X < 80, Z > 220): RESIDENTIAL AREA (Houses, apartments, parking lots)
+
+      function getTerrainHeight(x, z) {
+        // River channel runs along Z ≈ 165 with a gentle S-curve
+        const riverCenterZ = 165 + Math.sin(x * 0.009) * 28;
+        const distToRiver = Math.abs(z - riverCenterZ);
+
+        // Flatten main road corridors so driving is crisp and smooth
+        const onCityGrid =
+          (x > -160 && x < 340 && z > -360 && z < 125) &&
+          (Math.abs(((x + 400) % 100) - 50) > 41 || Math.abs(((z + 400) % 100) - 50) > 41);
+
+        // Mountain elevation in North-West quadrant (x < -130, z < 90)
+        let mountainH = 0;
+        if (x < -110 && z < 110) {
+          const mx = (-110 - x) / 390; // 0 to 1
+          const mz = (110 - z) / 610; // 0 to 1
+          const peakFactor = Math.max(0, Math.min(1, mx)) * Math.max(0, Math.min(1, mz));
+          mountainH = Math.pow(peakFactor, 1.35) * 48;
+          mountainH += Math.sin(x * 0.03) * Math.cos(z * 0.03) * 3.5 * peakFactor;
+
+          // Carve switchback mountain road bench leading up to Eagle Summit (-340, -340)
+          const roadDist = Math.abs((x - z) - 15 * Math.sin(z * 0.025));
+          if (roadDist < 14) {
+            const blend = roadDist / 14;
+            const smoothRamp = Math.max(0, (-120 - x) * 0.11);
+            mountainH = mountainH * blend + smoothRamp * (1 - blend);
+          }
+        }
+
+        // River bed depression
+        let riverDip = 0;
+        if (distToRiver < 34) {
+          const t = 1 - distToRiver / 34;
+          riverDip = -4.2 * Math.sin(t * Math.PI * 0.5);
+        }
+
+        if (onCityGrid && distToRiver > 36) return 0;
+
+        let h = mountainH + riverDip;
+        // Subtle natural rolling hills in outer residential/lakeside
+        if (distToRiver > 40 && x > -110 && z > 210) {
+          h += (Math.sin(x * 0.015) + Math.cos(z * 0.015)) * 0.6;
+        }
+        return h;
+      }
+
+      function getZoneAt(x, z) {
+        const riverCenterZ = 165 + Math.sin(x * 0.009) * 28;
+        if (Math.abs(z - riverCenterZ) < 55 || (x > 160 && z > 110 && z < 290)) {
+          return "River & Fishing Village";
+        }
+        if (x < -120 && z < 100) {
+          return "Mountain Highlands";
+        }
+        if (z > 215) {
+          return "Residential Suburbs";
+        }
+        return "City Center";
+      }
+
+      // Build Terrain Mesh with Vertex Colors for Grass, Dirt, Rock, and Sand
+      const terrainSize = 1040;
+      const terrainSegs = 150;
+      const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
+      terrainGeo.rotateX(-Math.PI / 2);
+
+      const posAttr = terrainGeo.attributes.position;
+      const colors = [];
+      const colGrass = new THREE.Color(0x2d5a3c);
+      const colHighGrass = new THREE.Color(0x3f6212);
+      const colRock = new THREE.Color(0x57534e);
+      const colSand = new THREE.Color(0xb49a67);
+      const colUrban = new THREE.Color(0x334155);
+
+      for (let i = 0; i < posAttr.count; i++) {
+        const vx = posAttr.getX(i);
+        const vz = posAttr.getZ(i);
+        const vy = getTerrainHeight(vx, vz);
+        posAttr.setY(i, vy);
+
+        let c = colGrass.clone();
+        if (vy < -0.6) {
+          c.copy(colSand);
+        } else if (vy > 18) {
+          c.lerpColors(colHighGrass, colRock, Math.min(1, (vy - 18) / 22));
+        } else if (vx > -140 && vx < 330 && vz > -350 && vz < 115) {
+          c.copy(colUrban);
+        }
+        colors.push(c.r, c.g, c.b);
+      }
+      terrainGeo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      terrainGeo.computeVertexNormals();
+
+      const terrainMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.88,
+        metalness: 0.05
+      });
+      const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+      terrainMesh.receiveShadow = true;
+      scene.add(terrainMesh);
+
+      // River Water Plane
+      const waterGeo = new THREE.PlaneGeometry(1040, 140, 48, 8);
+      waterGeo.rotateX(-Math.PI / 2);
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        roughness: 0.15,
+        metalness: 0.65,
+        transparent: true,
+        opacity: 0.86
+      });
+      const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+      waterMesh.position.set(0, -1.35, 165);
+      scene.add(waterMesh);
+
+      // =========================================================================
+      // 6. ROADS, BRIDGES, TRAFFIC LIGHTS & WORLD PROPS
+      // =========================================================================
+      const roadMaterial = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.72,
+        metalness: 0.12
+      });
+      const dirtRoadMaterial = new THREE.MeshStandardMaterial({
+        color: 0x78553a,
+        roughness: 0.95
+      });
+      const lineMaterial = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      const yellowLineMaterial = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+
+      const colliders = []; // { x, z, hw, hd, label }
+      const streetLamps = []; // PointLight or emissive bulbs toggled at night
+      const trafficLights = []; // { redMesh, yellowMesh, greenMesh, phaseOffset }
+
+      function addRoadStrip(x1, z1, x2, z2, width, isDirt = false) {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const len = Math.hypot(dx, dz);
+        const angle = Math.atan2(dx, dz);
+
+        const segs = Math.max(1, Math.floor(len / 12));
+        const geo = new THREE.PlaneGeometry(width, len, 1, segs);
+        geo.rotateX(-Math.PI / 2);
+
+        const pos = geo.attributes.position;
+        const midX = (x1 + x2) * 0.5;
+        const midZ = (z1 + z2) * 0.5;
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+
+        for (let i = 0; i < pos.count; i++) {
+          const lx = pos.getX(i);
+          const lz = pos.getZ(i);
+          const wx = midX + lx * cosA + lz * sinA;
+          const wz = midZ - lx * sinA + lz * cosA;
+          const wy = Math.max(-0.2, getTerrainHeight(wx, wz)) + 0.08;
+          pos.setY(i, wy);
+        }
+        geo.computeVertexNormals();
+
+        const mesh = new THREE.Mesh(geo, isDirt ? dirtRoadMaterial : roadMaterial);
+        mesh.position.set(midX, 0, midZ);
+        mesh.rotation.y = angle;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+
+        // Center dashed markings for asphalt
+        if (!isDirt && len > 20) {
+          const dashCount = Math.floor(len / 14);
+          const dashGeo = new THREE.PlaneGeometry(0.28, 5.5);
+          dashGeo.rotateX(-Math.PI / 2);
+          for (let d = 1; d < dashCount; d++) {
+            const t = d / dashCount;
+            const wx = x1 + dx * t;
+            const wz = z1 + dz * t;
+            const wy = Math.max(-0.2, getTerrainHeight(wx, wz)) + 0.11;
+            const dash = new THREE.Mesh(dashGeo, yellowLineMaterial);
+            dash.position.set(wx, wy, wz);
+            dash.rotation.y = angle;
+            scene.add(dash);
+          }
+        }
+      }
+
+      // 1) City Asphalt Grid Roads
+      const cityXCoords = [-100, 0, 100, 200, 300];
+      const cityZCoords = [-300, -200, -100, 0, 100];
+      cityXCoords.forEach((cx) => addRoadStrip(cx, -330, cx, 115, 14, false));
+      cityZCoords.forEach((cz) => addRoadStrip(-130, cz, 320, cz, 14, false));
+
+      // 2) Residential Roads & Lakeside Boulevard
+      addRoadStrip(-320, 245, 340, 245, 13, false); // South Lakeside / Residential Main
+      addRoadStrip(-320, 345, 120, 345, 12, false); // Suburb Ave
+      addRoadStrip(-250, 245, -250, 360, 11, false);
+      addRoadStrip(-100, 245, -100, 360, 11, false);
+      addRoadStrip(280, 115, 280, 245, 11, false); // Fishing Village Coastal Road
+
+      // 3) Arched Bridges spanning the River Channel (at X = -100, X = 0, and X = 200)
+      function buildArchedBridge(bx) {
+        const bridgeGroup = new THREE.Group();
+        const span = 96;
+        const deckSegs = 24;
+        const deckGeo = new THREE.BoxGeometry(14, 0.8, span / deckSegs + 0.2);
+        const railGeo = new THREE.BoxGeometry(0.45, 1.3, span / deckSegs + 0.2);
+        const railMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 });
+
+        for (let i = 0; i < deckSegs; i++) {
+          const t = (i + 0.5) / deckSegs; // 0..1
+          const zPos = 115 + t * span;
+          const archH = Math.sin(t * Math.PI) * 5.2;
+
+          const deck = new THREE.Mesh(deckGeo, roadMaterial);
+          deck.position.set(bx, archH + 0.2, zPos);
+          deck.rotation.x = -Math.cos(t * Math.PI) * 0.16;
+          deck.castShadow = true;
+          deck.receiveShadow = true;
+          bridgeGroup.add(deck);
+
+          const leftRail = new THREE.Mesh(railGeo, railMat);
+          leftRail.position.set(bx - 6.8, archH + 1.0, zPos);
+          bridgeGroup.add(leftRail);
+
+          const rightRail = new THREE.Mesh(railGeo, railMat);
+          rightRail.position.set(bx + 6.8, archH + 1.0, zPos);
+          bridgeGroup.add(rightRail);
+        }
+        scene.add(bridgeGroup);
+      }
+
+      buildArchedBridge(-100);
+      buildArchedBridge(0);
+      buildArchedBridge(200);
+
+      // Helper to query bridge deck height so cars smoothly drive up & over bridges
+      function getDriveableHeight(x, z) {
+        let baseH = getTerrainHeight(x, z);
+        const bridges = [-100, 0, 200];
+        for (let bx of bridges) {
+          if (Math.abs(x - bx) < 7.2 && z >= 115 && z <= 211) {
+            const t = (z - 115) / 96;
+            const archH = Math.sin(t * Math.PI) * 5.2 + 0.6;
+            if (archH > baseH) baseH = archH;
+          }
+        }
+        return baseH;
+      }
+
+      // 4) Mountain Hill Road & Off-Road Dirt Tracks
+      addRoadStrip(-100, -100, -220, -210, 11, false);
+      addRoadStrip(-220, -210, -340, -340, 10, true); // Off-road summit track
+      addRoadStrip(-220, -210, -360, -80, 9.5, true); // Ridge dirt trail
+      addRoadStrip(-360, -80, -250, 95, 9.5, true);
+
+      // 5) Traffic Lights at Major City Intersections
+      function createTrafficLight(x, z, rotY) {
+        const group = new THREE.Group();
+        const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 });
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 6.2, 8), poleMat);
+        pole.position.y = 3.1;
+        group.add(pole);
+
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.18, 0.18), poleMat);
+        arm.position.set(1.6, 5.9, 0);
+        group.add(arm);
+
+        const box = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 1.45, 0.45),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a })
+        );
+        box.position.set(3.0, 5.4, 0);
+        group.add(box);
+
+        const bulbGeo = new THREE.SphereGeometry(0.14, 8, 8);
+        const redMesh = new THREE.Mesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+        redMesh.position.set(3.0, 5.8, 0.22);
+        const yellowMesh = new THREE.Mesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0x422006 }));
+        yellowMesh.position.set(3.0, 5.4, 0.22);
+        const greenMesh = new THREE.Mesh(bulbGeo, new THREE.MeshBasicMaterial({ color: 0x052e16 }));
+        greenMesh.position.set(3.0, 5.0, 0.22);
+
+        group.add(redMesh, yellowMesh, greenMesh);
+        group.position.set(x, getTerrainHeight(x, z), z);
+        group.rotation.y = rotY;
+        scene.add(group);
+
+        trafficLights.push({
+          redMesh,
+          yellowMesh,
+          greenMesh,
+          phaseOffset: (x + z) * 0.02
+        });
+      }
+
+      [
+        [8, -8, 0], [-8, 8, Math.PI],
+        [108, -108, 0], [92, -92, Math.PI],
+        [-92, -108, 0], [8, -208, 0], [208, -8, 0]
+      ].forEach(([tx, tz, rot]) => createTrafficLight(tx, tz, rot));
+
+      // 6) Street Lamps
+      function createStreetLamp(x, z) {
+        const y = getTerrainHeight(x, z);
+        const group = new THREE.Group();
+        const pole = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.12, 0.16, 5.5, 6),
+          new THREE.MeshStandardMaterial({ color: 0x475569 })
+        );
+        pole.position.y = 2.75;
+        group.add(pole);
+
+        const bulbMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
+        const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.18, 0.35), bulbMat);
+        bulb.position.set(0.35, 5.45, 0);
+        group.add(bulb);
+
+        group.position.set(x, y, z);
+        scene.add(group);
+        streetLamps.push(bulbMat);
+      }
+
+      for (let gz = -260; gz <= 60; gz += 80) {
+        createStreetLamp(9, gz);
+        createStreetLamp(109, gz);
+        createStreetLamp(-91, gz);
+      }
+
+      // 7) Buildings, Landmarks, Gas Station, Car Showroom, Fishing Village & Houses
+      function addBuilding(x, z, w, h, d, colorHex, emissiveWindows = true, addCollider = true) {
+        const y = getTerrainHeight(x, z);
+        const mat = new THREE.MeshStandardMaterial({
+          color: colorHex,
+          roughness: 0.45,
+          metalness: 0.35
+        });
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        mesh.position.set(x, y + h * 0.5, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+
+        // Glowing architectural accent bands
+        if (emissiveWindows && h > 12) {
+          const bandMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+          const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.45, d + 0.3), bandMat);
+          band.position.set(x, y + h - 2.2, z);
+          scene.add(band);
+        }
+
+        if (addCollider) {
+          colliders.push({ x, z, hw: w * 0.5, hd: d * 0.5 });
+        }
+        return mesh;
+      }
+
+      // City Skyscrapers & Office Towers (placed cleanly inside city blocks)
+      const blockCenters = [
+        [-50, -250], [50, -250], [150, -250], [250, -250],
+        [-50, -150], [50, -150], [150, -150], [250, -150],
+        [-50, -50], [50, -50], [250, -50],
+        [50, 50], [150, 50], [250, 50]
+      ];
+      const towerPalette = [0x1e293b, 0x334155, 0x0f172a, 0x273549, 0x1e3a5f];
+      blockCenters.forEach(([bx, bz], idx) => {
+        // Skip Gas Station (-95, -75) and Showroom (115, -95) blocks
+        if (bx === -50 && bz === -50) return;
+        const h = 22 + ((idx * 17) % 46);
+        addBuilding(bx - 16, bz - 16, 26, h, 26, towerPalette[idx % towerPalette.length]);
+        addBuilding(bx + 18, bz + 16, 22, h * 0.72, 22, towerPalette[(idx + 2) % towerPalette.length]);
+      });
+
+      // SPECIAL LANDMARK 1: Gas Station (X = -82, Z = -62)
+      const gasStationPos = { x: -82, z: -62 };
+      (function buildGasStation() {
+        const { x, z } = gasStationPos;
+        addBuilding(x - 12, z - 10, 14, 5.5, 10, 0xf8fafc, false);
+        // Canopy roof
+        const canopy = new THREE.Mesh(
+          new THREE.BoxGeometry(18, 1.1, 14),
+          new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 })
+        );
+        canopy.position.set(x + 4, 6.2, z + 2);
+        canopy.castShadow = true;
+        scene.add(canopy);
+
+        // Fuel pumps
+        [-2, 6].forEach((pz) => {
+          const pump = new THREE.Mesh(
+            new THREE.BoxGeometry(1.2, 2.2, 1.2),
+            new THREE.MeshStandardMaterial({ color: 0xf59e0b })
+          );
+          pump.position.set(x + 4, 1.1, z + pz);
+          scene.add(pump);
+        });
+
+        // Glowing Refuel Bay Pad
+        const pad = new THREE.Mesh(
+          new THREE.RingGeometry(3.2, 4.0, 24),
+          new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide })
+        );
+        pad.rotation.x = -Math.PI / 2;
+        pad.position.set(x + 9, 0.15, z + 2);
+        scene.add(pad);
+      })();
+
+      // SPECIAL LANDMARK 2: Car Showroom & Main Garage Hub (X = 135, Z = -75)
+      const garageHubPos = { x: 135, z: -75 };
+      (function buildShowroom() {
+        const { x, z } = garageHubPos;
+        addBuilding(x + 12, z, 24, 10, 28, 0x0f172a, true);
+        // Glass atrium front
+        const glass = new THREE.Mesh(
+          new THREE.BoxGeometry(12, 7.5, 22),
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: 0.45,
+            roughness: 0.1,
+            metalness: 0.8
+          })
+        );
+        glass.position.set(x - 3, 3.75, z);
+        scene.add(glass);
+
+        // Garage Trigger Pad
+        const pad = new THREE.Mesh(
+          new THREE.RingGeometry(3.5, 4.4, 28),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+        );
+        pad.rotation.x = -Math.PI / 2;
+        pad.position.set(x - 14, 0.15, z);
+        scene.add(pad);
+      })();
+
+      // SPECIAL LANDMARK 3: Mountain Lookout Viewpoint (X = -340, Z = -340)
+      (function buildMountainLookout() {
+        const x = -340, z = -340;
+        const y = getTerrainHeight(x, z);
+        const deck = new THREE.Mesh(
+          new THREE.CylinderGeometry(12, 13, 1.4, 16),
+          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
+        );
+        deck.position.set(x, y + 0.5, z);
+        deck.receiveShadow = true;
+        scene.add(deck);
+
+        const beacon = new THREE.Mesh(
+          new THREE.ConeGeometry(1.5, 4, 8),
+          new THREE.MeshBasicMaterial({ color: 0xf59e0b })
+        );
+        beacon.position.set(x, y + 4.5, z);
+        scene.add(beacon);
+      })();
+
+      // SPECIAL LANDMARK 4: Fishing Village & Wooden Docks (X = 290, Z = 220)
+      (function buildFishingVillage() {
+        const cabins = [
+          [295, 225, 0xb45309],
+          [318, 218, 0x991b1b],
+          [312, 238, 0x1d4ed8],
+          [265, 232, 0x047857]
+        ];
+        cabins.forEach(([cx, cz, col]) => {
+          addBuilding(cx, cz, 9, 5.2, 8, col, false);
+        });
+
+        // Wooden Pier extending over the river
+        const pier = new THREE.Mesh(
+          new THREE.BoxGeometry(5, 0.5, 28),
+          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+        );
+        pier.position.set(290, 0.2, 200);
+        pier.castShadow = true;
+        scene.add(pier);
+      })();
+
+      // Residential Suburban Houses & Apartment Blocks (South-West Zone)
+      const houseColors = [0xe2e8f0, 0xfde68a, 0xfecdd3, 0xbae6fd, 0xd9f99d];
+      for (let hx = -300; hx <= 60; hx += 45) {
+        if (Math.abs(hx + 250) < 16 || Math.abs(hx + 100) < 16) continue;
+        addBuilding(hx, 272, 12, 6.2, 11, houseColors[Math.abs(hx) % houseColors.length], false);
+        addBuilding(hx, 318, 12, 6.2, 11, houseColors[Math.abs(hx + 1) % houseColors.length], false);
+      }
+      // Apartment complexes
+      addBuilding(-180, 295, 26, 16, 18, 0x475569, true);
+      addBuilding(-30, 295, 26, 18, 18, 0x334155, true);
+
+      // Trees across Mountain, Lakeside & Suburbs
+      const treeTrunkMat = new THREE.MeshStandardMaterial({ color: 0x5c4033 });
+      const treeLeafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 });
+      const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.85 });
+
+      for (let i = 0; i < 190; i++) {
+        const tx = ((i * 73) % 920) - 460;
+        const tz = ((i * 137) % 920) - 460;
+        const ty = getTerrainHeight(tx, tz);
+        // Keep off water & city core roads
+        if (ty < 0.2) continue;
+        if (tx > -120 && tx < 310 && tz > -320 && tz < 110) continue;
+
+        const isPine = ty > 10;
+        const tree = new THREE.Group();
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 3.2, 6), treeTrunkMat);
+        trunk.position.y = 1.6;
+        tree.add(trunk);
+
+        const crown = new THREE.Mesh(
+          isPine ? new THREE.ConeGeometry(2.6, 6.5, 7) : new THREE.DodecahedronGeometry(2.8, 1),
+          isPine ? pineLeafMat : treeLeafMat
+        );
+        crown.position.y = isPine ? 5.6 : 4.4;
+        crown.castShadow = true;
+        tree.add(crown);
+
+        tree.position.set(tx, ty, tz);
+        scene.add(tree);
+      }
+
+      // Landmark Glowing World Rings
+      const landmarkMarkers = [];
+      LANDMARKS.forEach((lm) => {
+        const y = getTerrainHeight(lm.x, lm.z) + 0.35;
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(4.5, 5.6, 32),
+          new THREE.MeshBasicMaterial({ color: 0xc084fc, side: THREE.DoubleSide })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(lm.x, y, lm.z);
+        scene.add(ring);
+        landmarkMarkers.push({ lm, ring });
+      });
+
+      // =========================================================================
+      // 7. 3D VEHICLE BUILDER (CUSTOM MESHES, BODY KITS, LIGHTS & SIRENS)
+      // =========================================================================
+      const playerCarGroup = new THREE.Group();
+      scene.add(playerCarGroup);
+
+      let vehicleWheels = [];
+      let headlightSpotL = null;
+      let headlightSpotR = null;
+      let sirenLightBar = null;
+      let lightsOn = false;
+
+      function buildVehicleMesh(vehicleDef, customCfg) {
+        while (playerCarGroup.children.length > 0) {
+          playerCarGroup.remove(playerCarGroup.children[0]);
+        }
+        vehicleWheels = [];
+        sirenLightBar = null;
+
+        const { w, h, l } = vehicleDef.dimensions;
+        const paintMat = new THREE.MeshStandardMaterial({
+          color: customCfg.color || vehicleDef.defaultColor,
+          roughness: 0.24,
+          metalness: 0.55
+        });
+        const darkTrimMat = new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          roughness: 0.6,
+          metalness: 0.3
+        });
+        const glassMat = new THREE.MeshStandardMaterial({
+          color: 0x020617,
+          roughness: 0.1,
+          metalness: 0.9
+        });
+
+        // Lower Chassis Body
+        const lowerH = vehicleDef.category === "Heavy" ? h * 0.68 : h * 0.48;
+        const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, lowerH, l), paintMat);
+        chassis.position.y = 0.45 + lowerH * 0.5;
+        chassis.castShadow = true;
+        chassis.receiveShadow = true;
+        playerCarGroup.add(chassis);
+
+        // Cabin / Upper Structure
+        if (vehicleDef.id === "bus") {
+          const upper = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, h * 0.38, l * 0.95), glassMat);
+          upper.position.set(0, 0.45 + lowerH + h * 0.18, 0);
+          upper.castShadow = true;
+          playerCarGroup.add(upper);
+        } else if (vehicleDef.id === "truck") {
+          // Cab + Cargo Box
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.94, h * 0.4, l * 0.28), paintMat);
+          cab.position.set(0, 0.45 + lowerH + h * 0.18, l * 0.32);
+          cab.castShadow = true;
+          playerCarGroup.add(cab);
+
+          const cargoBox = new THREE.Mesh(
+            new THREE.BoxGeometry(w * 0.98, h * 0.52, l * 0.66),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 })
+          );
+          cargoBox.position.set(0, 0.45 + lowerH + h * 0.24, -l * 0.16);
+          cargoBox.castShadow = true;
+          playerCarGroup.add(cargoBox);
+        } else if (vehicleDef.id === "pickup" || vehicleDef.id === "tow") {
+          const cab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, h * 0.42, l * 0.44), paintMat);
+          cab.position.set(0, 0.45 + lowerH + h * 0.2, l * 0.16);
+          cab.castShadow = true;
+          playerCarGroup.add(cab);
+
+          if (vehicleDef.id === "tow") {
+            // Tow Boom Crane
+            const boom = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, l * 0.5), darkTrimMat);
+            boom.position.set(0, 0.45 + lowerH + 0.55, -l * 0.25);
+            boom.rotation.x = 0.42;
+            playerCarGroup.add(boom);
+          }
+        } else {
+          // Cars, SUV, Police, Ambulance
+          const cabinLen = vehicleDef.id === "ambulance" || vehicleDef.id === "suv" ? l * 0.72 : l * 0.52;
+          const cabinOffsetZ = vehicleDef.id === "supercar" ? 0.15 : -0.15;
+          const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, h * 0.42, cabinLen), glassMat);
+          cabin.position.set(0, 0.45 + lowerH + h * 0.19, cabinOffsetZ);
+          cabin.castShadow = true;
+          playerCarGroup.add(cabin);
+        }
+
+        // Body Kits (Aero Splitters, GT Wings, Off-Road Bullbars)
+        const kitIdx = customCfg.bodyKitIndex || 0;
+        if (kitIdx >= 1) {
+          // Front Splitter
+          const splitter = new THREE.Mesh(new THREE.BoxGeometry(w * 1.06, 0.14, 0.55), darkTrimMat);
+          splitter.position.set(0, 0.42, l * 0.5 + 0.15);
+          playerCarGroup.add(splitter);
+        }
+        if (kitIdx === 2) {
+          // Track GT Rear Wing
+          const wing = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, 0.12, 0.42), darkTrimMat);
+          wing.position.set(0, 0.45 + lowerH + 0.52, -l * 0.46);
+          playerCarGroup.add(wing);
+        } else if (kitIdx === 3) {
+          // Off-Road Roof Rack & Bullbar
+          const bullbar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.55, 0.25), darkTrimMat);
+          bullbar.position.set(0, 0.85, l * 0.5 + 0.12);
+          playerCarGroup.add(bullbar);
+        }
+
+        // Emergency Lightbar for Police, Ambulance, Tow Truck
+        if (vehicleDef.role === "police" || vehicleDef.role === "emergency" || vehicleDef.role === "tow") {
+          const barGroup = new THREE.Group();
+          const leftCol = vehicleDef.role === "tow" ? 0xf59e0b : 0xef4444;
+          const rightCol = vehicleDef.role === "tow" ? 0xf59e0b : 0x3b82f6;
+
+          const leftBeacon = new THREE.Mesh(
+            new THREE.BoxGeometry(w * 0.34, 0.18, 0.28),
+            new THREE.MeshBasicMaterial({ color: leftCol })
+          );
+          leftBeacon.position.x = -w * 0.2;
+
+          const rightBeacon = new THREE.Mesh(
+            new THREE.BoxGeometry(w * 0.34, 0.18, 0.28),
+            new THREE.MeshBasicMaterial({ color: rightCol })
+          );
+          rightBeacon.position.x = w * 0.2;
+
+          barGroup.add(leftBeacon, rightBeacon);
+          barGroup.position.set(0, 0.45 + h + 0.08, vehicleDef.id === "tow" ? l * 0.16 : 0);
+          playerCarGroup.add(barGroup);
+          sirenLightBar = { leftBeacon, rightBeacon, leftCol, rightCol };
+        }
+
+        // Headlights & Taillights
+        const hlGeo = new THREE.BoxGeometry(0.36, 0.18, 0.1);
+        const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+        [-w * 0.34, w * 0.34].forEach((lx) => {
+          const hl = new THREE.Mesh(hlGeo, hlMat);
+          hl.position.set(lx, 0.72, l * 0.5 + 0.02);
+          playerCarGroup.add(hl);
+
+          const tl = new THREE.Mesh(hlGeo, tlMat);
+          tl.position.set(lx, 0.76, -l * 0.5 - 0.02);
+          playerCarGroup.add(tl);
+        });
+
+        // Functional SpotLights for Night Driving
+        headlightSpotL = new THREE.SpotLight(0xfffbeb, lightsOn ? 2.4 : 0, 75, Math.PI * 0.22, 0.45, 1.2);
+        headlightSpotL.position.set(-w * 0.32, 0.9, l * 0.48);
+        headlightSpotL.target.position.set(-w * 0.32, 0.2, l * 0.5 + 22);
+        playerCarGroup.add(headlightSpotL);
+        playerCarGroup.add(headlightSpotL.target);
+
+        headlightSpotR = new THREE.SpotLight(0xfffbeb, lightsOn ? 2.4 : 0, 75, Math.PI * 0.22, 0.45, 1.2);
+        headlightSpotR.position.set(w * 0.32, 0.9, l * 0.48);
+        headlightSpotR.target.position.set(w * 0.32, 0.2, l * 0.5 + 22);
+        playerCarGroup.add(headlightSpotR);
+        playerCarGroup.add(headlightSpotR.target);
+
+        // 4 Wheels
+        const wheelRadius = vehicleDef.category === "Heavy" ? 0.58 : vehicleDef.id === "pickup" || vehicleDef.id === "suv" ? 0.5 : 0.42;
+        const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.34, 16);
+        wheelGeo.rotateZ(Math.PI / 2);
+        const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+
+        const wheelOffsets = [
+          [-w * 0.48, wheelRadius, l * 0.33],
+          [w * 0.48, wheelRadius, l * 0.33],
+          [-w * 0.48, wheelRadius, -l * 0.33],
+          [w * 0.48, wheelRadius, -l * 0.33]
+        ];
+        wheelOffsets.forEach(([wx, wy, wz]) => {
+          const wheel = new THREE.Mesh(wheelGeo, tireMat);
+          wheel.position.set(wx, wy, wz);
+          wheel.castShadow = true;
+          playerCarGroup.add(wheel);
+          vehicleWheels.push(wheel);
+        });
+      }
+
+      // =========================================================================
+      // 8. AMBIENT TRAFFIC & MISSION TARGET ENTITIES
+      // =========================================================================
+      const trafficCars = [];
+      function spawnAmbientTraffic() {
+        const trafficColors = [0x94a3b8, 0x3b82f6, 0xef4444, 0x10b981, 0xf59e0b, 0xe2e8f0];
+        const routes = [
+          { axis: "x", fixed: -100, dir: 1, pos: -80 },
+          { axis: "x", fixed: 0, dir: -1, pos: 140 },
+          { axis: "z", fixed: 0, dir: 1, pos: -220 },
+          { axis: "z", fixed: 200, dir: -1, pos: 40 },
+          { axis: "x", fixed: 245, dir: 1, pos: -200 }
+        ];
+
+        routes.forEach((r, idx) => {
+          const g = new THREE.Group();
+          const body = new THREE.Mesh(
+            new THREE.BoxGeometry(2.0, 1.15, 4.3),
+            new THREE.MeshStandardMaterial({ color: trafficColors[idx % trafficColors.length], roughness: 0.35 })
+          );
+          body.position.y = 0.85;
+          body.castShadow = true;
+          g.add(body);
+
+          const cabin = new THREE.Mesh(
+            new THREE.BoxGeometry(1.7, 0.65, 2.2),
+            new THREE.MeshStandardMaterial({ color: 0x0f172a })
+          );
+          cabin.position.y = 1.65;
+          g.add(cabin);
+
+          scene.add(g);
+          trafficCars.push({ mesh: g, route: r, speed: 14 + (idx % 3) * 3 });
+        });
+      }
+      spawnAmbientTraffic();
+
+      // Mission Waypoint Beacon & Suspect/Target Car Mesh
+      const missionBeaconGroup = new THREE.Group();
+      const beaconRing = new THREE.Mesh(
+        new THREE.RingGeometry(4.2, 5.5, 32),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide })
+      );
+      beaconRing.rotation.x = -Math.PI / 2;
+      const beaconPillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.6, 2.8, 45, 16, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+      );
+      beaconPillar.position.y = 22.5;
+      missionBeaconGroup.add(beaconRing, beaconPillar);
+      missionBeaconGroup.visible = false;
+      scene.add(missionBeaconGroup);
+
+      // Suspect / Broken-down Target Car for Police Chase & Car Recovery
+      const targetCarMesh = new THREE.Group();
+      const tBody = new THREE.Mesh(
+        new THREE.BoxGeometry(2.05, 1.1, 4.4),
+        new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.25, metalness: 0.6 })
+      );
+      tBody.position.y = 0.85;
+      targetCarMesh.add(tBody);
+      targetCarMesh.visible = false;
+      scene.add(targetCarMesh);
+
+      // =========================================================================
+      // 9. DYNAMIC WEATHER (RAIN PARTICLES, FOG) & DAY/NIGHT CYCLE
+      // =========================================================================
+      const TIME_PRESETS = [
+        { name: "Dawn", icon: "🌅", sky: 0xfb923c, fog: 0xfdba74, sunColor: 0xffedd5, sunIntensity: 0.95, sunPos: [-220, 75, -140], night: false },
+        { name: "Noon", icon: "☀️", sky: 0x7dd3fc, fog: 0x93c5fd, sunColor: 0xfffbeb, sunIntensity: 1.35, sunPos: [180, 260, 140], night: false },
+        { name: "Sunset", icon: "🌇", sky: 0xe11d48, fog: 0xf43f5e, sunColor: 0xfecdd3, sunIntensity: 0.9, sunPos: [240, 65, -160], night: false },
+        { name: "Night", icon: "🌙", sky: 0x060b19, fog: 0x090f24, sunColor: 0x60a5fa, sunIntensity: 0.28, sunPos: [-120, 180, 120], night: true }
+      ];
+      let timeIndex = 1; // Start at Noon
+
+      const WEATHER_PRESETS = [
+        { name: "Clear", icon: "🌤️", fogDensity: 0.0014, gripMult: 1.0, rain: false },
+        { name: "Rain", icon: "🌧️", fogDensity: 0.0026, gripMult: 0.82, rain: true },
+        { name: "Fog", icon: "🌫️", fogDensity: 0.0052, gripMult: 0.94, rain: false }
+      ];
+      let weatherIndex = 0; // Start Clear
+
+      // Rain Particle System
+      const rainCount = 2200;
+      const rainGeo = new THREE.BufferGeometry();
+      const rainPositions = new Float32Array(rainCount * 3);
+      for (let i = 0; i < rainCount; i++) {
+        rainPositions[i * 3] = (Math.random() - 0.5) * 160;
+        rainPositions[i * 3 + 1] = Math.random() * 55;
+        rainPositions[i * 3 + 2] = (Math.random() - 0.5) * 160;
+      }
+      rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+      const rainMat = new THREE.PointsMaterial({
+        color: 0xbae6fd,
+        size: 0.35,
+        transparent: true,
+        opacity: 0.65
+      });
+      const rainSystem = new THREE.Points(rainGeo, rainMat);
+      rainSystem.visible = false;
+      scene.add(rainSystem);
+
+      function applyEnvironmentState() {
+        const t = TIME_PRESETS[timeIndex];
+        const w = WEATHER_PRESETS[weatherIndex];
+
+        scene.background.setHex(w.name === "Fog" && !t.night ? 0x94a3b8 : t.sky);
+        scene.fog.color.setHex(w.name === "Fog" && !t.night ? 0x94a3b8 : t.fog);
+        scene.fog.density = w.fogDensity;
+
+        sunLight.color.setHex(t.sunColor);
+        sunLight.intensity = w.rain ? t.sunIntensity * 0.65 : t.sunIntensity;
+        sunLight.position.set(t.sunPos[0], t.sunPos[1], t.sunPos[2]);
+
+        rainSystem.visible = w.rain;
+        roadMaterial.roughness = w.rain ? 0.22 : 0.72;
+        roadMaterial.metalness = w.rain ? 0.55 : 0.12;
+
+        // Auto-toggle headlights & streetlamps at Night
+        if (t.night && !lightsOn) {
+          setVehicleLights(true);
+        }
+        streetLamps.forEach((mat) => {
+          mat.color.setHex(t.night ? 0xfef08a : 0x64748b);
+        });
+
+        document.getElementById("timeIcon").textContent = t.icon;
+        document.getElementById("timeLabel").textContent = t.name;
+        document.getElementById("weatherIcon").textContent = w.icon;
+        document.getElementById("weatherLabel").textContent = w.name;
+      }
+
+      function setVehicleLights(state) {
+        lightsOn = state;
+        if (headlightSpotL) headlightSpotL.intensity = lightsOn ? 2.6 : 0;
+        if (headlightSpotR) headlightSpotR.intensity = lightsOn ? 2.6 : 0;
+      }
+
+      // =========================================================================
+      // 10. PLAYER DRIVING PHYSICS, CAMERA MODES & ACTIVE MISSION ENGINE
+      // =========================================================================
+      const carState = {
+        x: 0,
+        y: 0,
+        z: 18,
+        heading: Math.PI, // Facing North into City Center
+        speed: 0, // m/s
+        steerAngle: 0,
+        fuel: 100, // 0..100
+        cameraMode: 0 // 0: Chase, 1: Hood, 2: Far
+      };
+      const CAMERA_MODES = ["Chase", "Hood", "Far"];
+
+      function getActiveVehicleDef() {
+        return VEHICLES.find((v) => v.id === playerState.selectedVehicleId) || VEHICLES[0];
+      }
+
+      function getActiveCustomCfg() {
+        return playerState.ownedVehicles[playerState.selectedVehicleId] || {
+          color: "#38bdf8",
+          engineLevel: 1,
+          tireIndex: 0,
+          bodyKitIndex: 0
+        };
+      }
+
+      function computeEffectiveStats(vDef, cfg) {
+        const engStage = (cfg.engineLevel || 1) - 1;
+        const tire = TIRE_TYPES[cfg.tireIndex || 0];
+        const kit = BODY_KITS[cfg.bodyKitIndex || 0];
+
+        return {
+          topSpeedKmh: Math.round(vDef.topSpeed + engStage * 12 + kit.speedBonus),
+          accel: Math.min(10, vDef.accel + engStage * 0.45),
+          handling: Math.min(10, Math.max(2, vDef.handling + tire.gripBonus + kit.aeroBonus)),
+          offroad: Math.min(10, Math.max(1, vDef.offroad + tire.offroadBonus))
+        };
+      }
+
+      function equipCurrentVehicle() {
+        const vDef = getActiveVehicleDef();
+        const cfg = getActiveCustomCfg();
+        buildVehicleMesh(vDef, cfg);
+        document.getElementById("hudVehicleName").textContent = vDef.name;
+        document.getElementById("hudVehicleClass").textContent = `${vDef.category} • Engine Lvl ${cfg.engineLevel}`;
+      }
+
+      // Active Mission State
+      let activeMission = null;
+      // { type, stage, targetX, targetZ, destX, destZ, timer, chaseProgress, suspectHeading, suspectSpeed, rewardCash, rewardXp }
+
+      function startMission(missionId) {
+        const template = MISSIONS_CATALOG.find((m) => m.id === missionId);
+        if (!template) return;
+
+        const vDef = getActiveVehicleDef();
+        let mult = 1.0;
+        if (missionId === "police" && vDef.role === "police") mult = 1.25;
+        if (missionId === "recovery" && vDef.role === "tow") mult = 1.25;
+        if (missionId === "delivery" && vDef.role === "cargo") mult = 1.35;
+        if (missionId === "taxi" && vDef.id === "bus") mult = 1.25;
+
+        const rewardCash = Math.round(template.baseCash * mult);
+        const rewardXp = Math.round(template.baseXp * mult);
+
+        if (missionId === "taxi") {
+          const pickups = [
+            { px: 10, pz: -105, dx: -245, dz: 250 },
+            { px: 205, pz: -15, dx: 285, dz: 235 },
+            { px: -95, pz: -205, dx: 120, dz: -75 }
+          ];
+          const pick = pickups[Math.floor(Math.random() * pickups.length)];
+          activeMission = {
+            type: "taxi",
+            title: template.title,
+            stage: 1,
+            targetX: pick.px,
+            targetZ: pick.pz,
+            destX: pick.dx,
+            destZ: pick.dz,
+            timer: 85,
+            rewardCash,
+            rewardXp
+          };
+          targetCarMesh.visible = false;
+        } else if (missionId === "delivery") {
+          const routes = [
+            { px: 205, pz: -205, dx: 290, dz: 225 },
+            { px: -5, pz: -15, dx: -330, dz: -330 },
+            { px: 105, pz: 85, dx: -250, dz: 340 }
+          ];
+          const r = routes[Math.floor(Math.random() * routes.length)];
+          activeMission = {
+            type: "delivery",
+            title: template.title,
+            stage: 1,
+            targetX: r.px,
+            targetZ: r.pz,
+            destX: r.dx,
+            destZ: r.dz,
+            timer: 95,
+            rewardCash,
+            rewardXp
+          };
+          targetCarMesh.visible = false;
+        } else if (missionId === "police") {
+          activeMission = {
+            type: "police",
+            title: template.title,
+            stage: 1,
+            targetX: 100,
+            targetZ: -100,
+            suspectHeading: 0,
+            suspectSpeed: 28,
+            chaseProgress: 0,
+            timer: 95,
+            rewardCash,
+            rewardXp
+          };
+          targetCarMesh.visible = true;
+          targetCarMesh.position.set(100, getDriveableHeight(100, -100), -100);
+          if (!lightsOn) setVehicleLights(true);
+        } else if (missionId === "recovery") {
+          const spots = [
+            { sx: -225, sz: -215 },
+            { sx: 275, sz: 185 },
+            { sx: -290, sz: 250 }
+          ];
+          const s = spots[Math.floor(Math.random() * spots.length)];
+          activeMission = {
+            type: "recovery",
+            title: template.title,
+            stage: 1,
+            targetX: s.sx,
+            targetZ: s.sz,
+            destX: garageHubPos.x - 14,
+            destZ: garageHubPos.z,
+            timer: 110,
+            rewardCash,
+            rewardXp
+          };
+          targetCarMesh.visible = true;
+          targetCarMesh.position.set(s.sx, getDriveableHeight(s.sx, s.sz), s.sz);
+        }
+
+        missionBeaconGroup.visible = true;
+        updateMissionHud();
+        closeAllModals();
+        showToast(`Started: ${template.title}! Follow the green waypoint.`, "info");
+      }
+
+      function cancelMission(reasonMsg) {
+        activeMission = null;
+        missionBeaconGroup.visible = false;
+        targetCarMesh.visible = false;
+        document.getElementById("activeMissionHud").classList.add("hidden");
+        document.getElementById("activeMissionHud").classList.remove("flex");
+        if (reasonMsg) showToast(reasonMsg, "warn");
+      }
+
+      function updateMissionHud() {
+        const panel = document.getElementById("activeMissionHud");
+        if (!activeMission) {
+          panel.classList.add("hidden");
+          panel.classList.remove("flex");
+          return;
+        }
+        panel.classList.remove("hidden");
+        panel.classList.add("flex");
+
+        document.getElementById("missionTitleHud").textContent = activeMission.title;
+        document.getElementById("missionTimerHud").textContent = `${Math.ceil(activeMission.timer)}s`;
+
+        const dist = Math.round(Math.hypot(activeMission.targetX - carState.x, activeMission.targetZ - carState.z));
+        document.getElementById("missionDistHud").textContent = `${dist} m`;
+
+        let objText = "";
+        if (activeMission.type === "taxi") {
+          objText = activeMission.stage === 1 ? "Drive to Passenger Pickup" : "Drop passenger at Destination";
+        } else if (activeMission.type === "delivery") {
+          objText = activeMission.stage === 1 ? "Load cargo at Depot" : "Deliver cargo to Drop Zone";
+        } else if (activeMission.type === "police") {
+          objText = `Stay close to intercept (${Math.round(activeMission.chaseProgress)}%)`;
+        } else if (activeMission.type === "recovery") {
+          objText = activeMission.stage === 1 ? "Reach stranded vehicle" : "Tow vehicle back to City Garage";
+        }
+        document.getElementById("missionObjectiveHud").textContent = objText;
+      }
+
+      // =========================================================================
+      // 11. INPUT HANDLING (KEYBOARD + TOUCH)
+      // =========================================================================
+      const keys = {
+        up: false,
+        down: false,
+        left: false,
+        right: false,
+        brake: false
+      };
+
+      let currentContextAction = null;
+
+      window.addEventListener("keydown", (e) => {
+        const code = e.code;
+        if (code === "KeyW" || code === "ArrowUp") keys.up = true;
+        if (code === "KeyS" || code === "ArrowDown") keys.down = true;
+        if (code === "KeyA" || code === "ArrowLeft") keys.left = true;
+        if (code === "KeyD" || code === "ArrowRight") keys.right = true;
+        if (code === "Space") keys.brake = true;
+
+        if (code === "KeyC") cycleCamera();
+        if (code === "KeyL") {
+          setVehicleLights(!lightsOn);
+          showToast(lightsOn ? "Headlights & Beacons ON" : "Headlights & Beacons OFF", "info");
+        }
+        if (code === "KeyR") resetCarToNearestRoad();
+        if (code === "KeyG") toggleModal("garageModal");
+        if (code === "KeyM") toggleModal("missionsModal");
+        if (code === "KeyE" && currentContextAction) {
+          currentContextAction();
+        }
+        if (code === "Escape") closeAllModals();
+      });
+
+      window.addEventListener("keyup", (e) => {
+        const code = e.code;
+        if (code === "KeyW" || code === "ArrowUp") keys.up = false;
+        if (code === "KeyS" || code === "ArrowDown") keys.down = false;
+        if (code === "KeyA" || code === "ArrowLeft") keys.left = false;
+        if (code === "KeyD" || code === "ArrowRight") keys.right = false;
+        if (code === "Space") keys.brake = false;
+      });
+
+      // Touch button bindings
+      function bindHoldButton(id, keyName) {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        const start = (e) => { e.preventDefault(); keys[keyName] = true; };
+        const end = (e) => { e.preventDefault(); keys[keyName] = false; };
+        btn.addEventListener("touchstart", start, { passive: false });
+        btn.addEventListener("touchend", end, { passive: false });
+        btn.addEventListener("mousedown", start);
+        btn.addEventListener("mouseup", end);
+        btn.addEventListener("mouseleave", end);
+      }
+      bindHoldButton("touchGas", "up");
+      bindHoldButton("touchBrake", "down");
+      bindHoldButton("touchLeft", "left");
+      bindHoldButton("touchRight", "right");
+      bindHoldButton("touchHandbrake", "brake");
+
+      function cycleCamera() {
+        carState.cameraMode = (carState.cameraMode + 1) % CAMERA_MODES.length;
+        const label = CAMERA_MODES[carState.cameraMode];
+        const el = document.getElementById("camModeLabel");
+        if (el) el.textContent = label;
+        showToast(`Camera: ${label} View`, "info");
+      }
+
+      function resetCarToNearestRoad() {
+        carState.speed = 0;
+        // Snap to clean central city avenue if stuck
+        carState.x = Math.round(carState.x / 100) * 100;
+        carState.z = Math.min(95, Math.max(-295, Math.round(carState.z / 100) * 100));
+        carState.y = getDriveableHeight(carState.x, carState.z);
+        showToast("Vehicle recovered to nearest roadway.", "info");
+      }
+
+      // =========================================================================
+      // 12. MINIMAP RENDERER (2D CANVAS)
+      // =========================================================================
+      const minimapCanvas = document.getElementById("minimapCanvas");
+      const mCtx = minimapCanvas.getContext("2d");
+
+      function renderMinimap() {
+        const w = minimapCanvas.width;
+        const h = minimapCanvas.height;
+        mCtx.clearRect(0, 0, w, h);
+
+        // Background Zones
+        mCtx.fillStyle = "#0f172a";
+        mCtx.fillRect(0, 0, w, h);
+
+        // Mountain Zone (Top-Left)
+        mCtx.fillStyle = "#1e293b";
+        mCtx.fillRect(0, 0, w * 0.38, h * 0.58);
+
+        // Residential Zone (Bottom)
+        mCtx.fillStyle = "#172033";
+        mCtx.fillRect(0, h * 0.72, w, h * 0.28);
+
+        // River Band
+        mCtx.strokeStyle = "#0284c7";
+        mCtx.lineWidth = 9;
+        mCtx.beginPath();
+        for (let wx = -500; wx <= 500; wx += 50) {
+          const wz = 165 + Math.sin(wx * 0.009) * 28;
+          const mx = ((wx + 500) / 1000) * w;
+          const my = ((wz + 500) / 1000) * h;
+          if (wx === -500) mCtx.moveTo(mx, my);
+          else mCtx.lineTo(mx, my);
+        }
+        mCtx.stroke();
+
+        // City Road Grid
+        mCtx.strokeStyle = "#475569";
+        mCtx.lineWidth = 1.5;
+        cityXCoords.forEach((cx) => {
+          const mx = ((cx + 500) / 1000) * w;
+          mCtx.beginPath();
+          mCtx.moveTo(mx, (( -330 + 500) / 1000) * h);
+          mCtx.lineTo(mx, (( 245 + 500) / 1000) * h);
+          mCtx.stroke();
+        });
+        cityZCoords.forEach((cz) => {
+          const my = ((cz + 500) / 1000) * h;
+          mCtx.beginPath();
+          mCtx.moveTo(((-130 + 500) / 1000) * w, my);
+          mCtx.lineTo(((320 + 500) / 1000) * w, my);
+          mCtx.stroke();
+        });
+
+        // Gas Station Dot
+        const gx = ((gasStationPos.x + 500) / 1000) * w;
+        const gy = ((gasStationPos.z + 500) / 1000) * h;
+        mCtx.fillStyle = "#f59e0b";
+        mCtx.beginPath();
+        mCtx.arc(gx, gy, 3.2, 0, Math.PI * 2);
+        mCtx.fill();
+
+        // Landmarks
+        LANDMARKS.forEach((lm) => {
+          const lx = ((lm.x + 500) / 1000) * w;
+          const ly = ((lm.z + 500) / 1000) * h;
+          mCtx.fillStyle = playerState.discoveredLandmarks.includes(lm.id) ? "#64748b" : "#c084fc";
+          mCtx.beginPath();
+          mCtx.arc(lx, ly, 2.6, 0, Math.PI * 2);
+          mCtx.fill();
+        });
+
+        // Active Mission Target
+        if (activeMission) {
+          const tx = ((activeMission.targetX + 500) / 1000) * w;
+          const ty = ((activeMission.targetZ + 500) / 1000) * h;
+          mCtx.fillStyle = "#10b981";
+          mCtx.beginPath();
+          mCtx.arc(tx, ty, 4.5, 0, Math.PI * 2);
+          mCtx.fill();
+
+          // GPS Line from Player to Target
+          const px = ((carState.x + 500) / 1000) * w;
+          const py = ((carState.z + 500) / 1000) * h;
+          mCtx.strokeStyle = "rgba(16, 185, 129, 0.7)";
+          mCtx.lineWidth = 1.5;
+          mCtx.beginPath();
+          mCtx.moveTo(px, py);
+          mCtx.lineTo(tx, ty);
+          mCtx.stroke();
+        }
+
+        // Player Arrow
+        const px = ((carState.x + 500) / 1000) * w;
+        const py = ((carState.z + 500) / 1000) * h;
+        mCtx.save();
+        mCtx.translate(px, py);
+        mCtx.rotate(-carState.heading + Math.PI);
+        mCtx.fillStyle = "#38bdf8";
+        mCtx.beginPath();
+        mCtx.moveTo(0, -5.5);
+        mCtx.lineTo(4, 4);
+        mCtx.lineTo(0, 2);
+        mCtx.lineTo(-4, 4);
+        mCtx.closePath();
+        mCtx.fill();
+        mCtx.restore();
+      }
+
+      // =========================================================================
+      // 13. GARAGE & MISSIONS UI CONTROLLERS
+      // =========================================================================
+      let garageCategoryFilter = "All";
+      let inspectedVehicleId = playerState.selectedVehicleId;
+
+      function updateHudStats() {
+        document.getElementById("hudLevel").textContent = playerState.level;
+        const req = xpRequiredForLevel(playerState.level);
+        document.getElementById("hudXpText").textContent = `${playerState.xp} / ${req} XP`;
+        const pct = Math.min(100, (playerState.xp / req) * 100);
+        document.getElementById("hudXpBar").style.width = `${pct}%`;
+        document.getElementById("hudMoney").textContent = playerState.money.toLocaleString();
+        document.getElementById("garageWallet").textContent = playerState.money.toLocaleString();
+        document.getElementById("hudLandmarks").textContent = `★ ${playerState.discoveredLandmarks.length}/${LANDMARKS.length}`;
+      }
+
+      function renderGarageModal() {
+        updateHudStats();
+        const grid = document.getElementById("garageVehicleGrid");
+        grid.innerHTML = "";
+
+        const filtered = VEHICLES.filter((v) => garageCategoryFilter === "All" || v.category === garageCategoryFilter);
+
+        filtered.forEach((v) => {
+          const isOwned = Boolean(playerState.ownedVehicles[v.id]);
+          const isEquipped = playerState.selectedVehicleId === v.id;
+          const isInspected = inspectedVehicleId === v.id;
+
+          const card = document.createElement("div");
+          card.className = `rounded-xl p-3.5 cursor-pointer transition-all border ${
+            isInspected
+              ? "bg-sky-950/50 border-sky-400 shadow-lg"
+              : "bg-slate-950/60 border-slate-800 hover:border-slate-600"
+          }`;
+
+          card.innerHTML = `
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 text-slate-300">${v.category}</span>
+              ${
+                isEquipped
+                  ? `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Active</span>`
+                  : isOwned
+                  ? `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">Owned</span>`
+                  : `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">Lvl ${v.unlockLevel}</span>`
+              }
+            </div>
+            <div class="font-hud font-bold text-lg text-white mt-1.5">${v.name}</div>
+            <div class="flex items-center justify-between mt-2 text-xs">
+              <span class="text-slate-400">Top: <strong class="text-slate-200">${v.topSpeed} km/h</strong></span>
+              <span class="font-bold ${isOwned ? "text-emerald-400" : "text-amber-300"}">
+                ${isOwned ? "IN GARAGE" : "$" + v.price.toLocaleString()}
+              </span>
+            </div>
+          `;
+          card.addEventListener("click", () => {
+            inspectedVehicleId = v.id;
+            renderGarageModal();
+          });
+          grid.appendChild(card);
+        });
+
+        // Inspector Details
+        const vDef = VEHICLES.find((v) => v.id === inspectedVehicleId) || VEHICLES[0];
+        const isOwned = Boolean(playerState.ownedVehicles[vDef.id]);
+        const cfg = playerState.ownedVehicles[vDef.id] || {
+          color: vDef.defaultColor,
+          engineLevel: 1,
+          tireIndex: 0,
+          bodyKitIndex: 0
+        };
+        const stats = computeEffectiveStats(vDef, cfg);
+
+        document.getElementById("inspClassBadge").textContent = vDef.category;
+        document.getElementById("inspName").textContent = vDef.name;
+        document.getElementById("inspDesc").textContent = vDef.desc;
+        document.getElementById("inspUnlockLvl").textContent = `Level ${vDef.unlockLevel}`;
+
+        document.getElementById("statSpeedVal").textContent = `${stats.topSpeedKmh} km/h`;
+        document.getElementById("statSpeedBar").style.width = `${Math.min(100, (stats.topSpeedKmh / 340) * 100)}%`;
+
+        document.getElementById("statAccelVal").textContent = `${stats.accel.toFixed(1)}/10`;
+        document.getElementById("statAccelBar").style.width = `${stats.accel * 10}%`;
+
+        document.getElementById("statHandleVal").textContent = `${stats.handling.toFixed(1)}/10`;
+        document.getElementById("statHandleBar").style.width = `${stats.handling * 10}%`;
+
+        document.getElementById("statOffroadVal").textContent = `${stats.offroad.toFixed(1)}/10`;
+        document.getElementById("statOffroadBar").style.width = `${stats.offroad * 10}%`;
+
+        const customizerSection = document.getElementById("customizerSection");
+        const primaryBtn = document.getElementById("btnPrimaryVehicleAction");
+        const sellBtn = document.getElementById("btnSellVehicle");
+
+        if (isOwned) {
+          customizerSection.classList.remove("opacity-40", "pointer-events-none");
+          primaryBtn.textContent = playerState.selectedVehicleId === vDef.id ? "Currently Driving ✓" : "Select & Drive";
+          sellBtn.classList.toggle("hidden", vDef.id === "sedan" || playerState.selectedVehicleId === vDef.id);
+          sellBtn.textContent = `Sell ($${Math.round(vDef.price * 0.6).toLocaleString()})`;
+
+          // Render Paint Swatches
+          const swatchContainer = document.getElementById("paintSwatches");
+          swatchContainer.innerHTML = "";
+          PAINT_COLORS.forEach((hex) => {
+            const btn = document.createElement("button");
+            btn.className = `w-6 h-6 rounded-full border-2 transition-transform ${
+              cfg.color === hex ? "border-white scale-115" : "border-slate-700"
+            }`;
+            btn.style.backgroundColor = hex;
+            btn.addEventListener("click", () => {
+              cfg.color = hex;
+              saveGame();
+              if (playerState.selectedVehicleId === vDef.id) equipCurrentVehicle();
+              renderGarageModal();
+            });
+            swatchContainer.appendChild(btn);
+          });
+
+          // Engine stage button
+          const engCost = cfg.engineLevel * 1200;
+          document.getElementById("engineLvlLabel").textContent = `Stage ${cfg.engineLevel} / 5`;
+          const btnEng = document.getElementById("btnUpgradeEngine");
+          btnEng.textContent = cfg.engineLevel >= 5 ? "MAXED" : `Upgrade ($${engCost.toLocaleString()})`;
+          btnEng.disabled = cfg.engineLevel >= 5;
+
+          // Tires
+          document.getElementById("tireTypeLabel").textContent = TIRE_TYPES[cfg.tireIndex || 0].name;
+
+          // Body Kit
+          document.getElementById("bodyKitLabel").textContent = BODY_KITS[cfg.bodyKitIndex || 0].name;
+        } else {
+          customizerSection.classList.add("opacity-40", "pointer-events-none");
+          sellBtn.classList.add("hidden");
+          if (playerState.level < vDef.unlockLevel) {
+            primaryBtn.textContent = `Locked — Requires Level ${vDef.unlockLevel}`;
+          } else {
+            primaryBtn.textContent = `Purchase Vehicle ($${vDef.price.toLocaleString()})`;
+          }
+        }
+      }
+
+      document.getElementById("btnPrimaryVehicleAction").addEventListener("click", () => {
+        const vDef = VEHICLES.find((v) => v.id === inspectedVehicleId);
+        if (!vDef) return;
+        const isOwned = Boolean(playerState.ownedVehicles[vDef.id]);
+
+        if (isOwned) {
+          playerState.selectedVehicleId = vDef.id;
+          saveGame();
+          equipCurrentVehicle();
+          renderGarageModal();
+          showToast(`Equipped ${vDef.name}!`, "success");
+        } else {
+          if (playerState.level < vDef.unlockLevel) {
+            showToast(`Reach Driver Level ${vDef.unlockLevel} to unlock ${vDef.name}!`, "warn");
+            return;
+          }
+          if (playerState.money < vDef.price) {
+            showToast(`Insufficient funds! Need $${vDef.price.toLocaleString()}.`, "warn");
+            return;
+          }
+          playerState.money -= vDef.price;
+          playerState.ownedVehicles[vDef.id] = {
+            color: vDef.defaultColor,
+            engineLevel: 1,
+            tireIndex: 0,
+            bodyKitIndex: 0
+          };
+          playerState.selectedVehicleId = vDef.id;
+          saveGame();
+          equipCurrentVehicle();
+          renderGarageModal();
+          showToast(`Purchased & equipped ${vDef.name}!`, "success");
+        }
+      });
+
+      document.getElementById("btnSellVehicle").addEventListener("click", () => {
+        const vDef = VEHICLES.find((v) => v.id === inspectedVehicleId);
+        if (!vDef || vDef.id === "sedan" || playerState.selectedVehicleId === vDef.id) return;
+        const refund = Math.round(vDef.price * 0.6);
+        delete playerState.ownedVehicles[vDef.id];
+        playerState.money += refund;
+        saveGame();
+        renderGarageModal();
+        showToast(`Sold ${vDef.name} for $${refund.toLocaleString()}.`, "info");
+      });
+
+      document.getElementById("btnUpgradeEngine").addEventListener("click", () => {
+        const cfg = playerState.ownedVehicles[inspectedVehicleId];
+        if (!cfg || cfg.engineLevel >= 5) return;
+        const cost = cfg.engineLevel * 1200;
+        if (playerState.money < cost) {
+          showToast(`Need $${cost.toLocaleString()} for Engine Upgrade.`, "warn");
+          return;
+        }
+        playerState.money -= cost;
+        cfg.engineLevel += 1;
+        saveGame();
+        if (playerState.selectedVehicleId === inspectedVehicleId) equipCurrentVehicle();
+        renderGarageModal();
+        showToast(`Engine upgraded to Stage ${cfg.engineLevel}!`, "success");
+      });
+
+      document.getElementById("btnCycleTires").addEventListener("click", () => {
+        const cfg = playerState.ownedVehicles[inspectedVehicleId];
+        if (!cfg) return;
+        if (playerState.money < 600) {
+          showToast("Need $600 to swap tire compound.", "warn");
+          return;
+        }
+        playerState.money -= 600;
+        cfg.tireIndex = ((cfg.tireIndex || 0) + 1) % TIRE_TYPES.length;
+        saveGame();
+        if (playerState.selectedVehicleId === inspectedVehicleId) equipCurrentVehicle();
+        renderGarageModal();
+        showToast(`Installed ${TIRE_TYPES[cfg.tireIndex].name}.`, "success");
+      });
+
+      document.getElementById("btnCycleBodyKit").addEventListener("click", () => {
+        const cfg = playerState.ownedVehicles[inspectedVehicleId];
+        if (!cfg) return;
+        if (playerState.money < 900) {
+          showToast("Need $900 to install Body Kit.", "warn");
+          return;
+        }
+        playerState.money -= 900;
+        cfg.bodyKitIndex = ((cfg.bodyKitIndex || 0) + 1) % BODY_KITS.length;
+        saveGame();
+        if (playerState.selectedVehicleId === inspectedVehicleId) equipCurrentVehicle();
+        renderGarageModal();
+        showToast(`Fitted ${BODY_KITS[cfg.bodyKitIndex].name}.`, "success");
+      });
+
+      document.querySelectorAll(".garage-cat-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          garageCategoryFilter = btn.dataset.cat;
+          document.querySelectorAll(".garage-cat-btn").forEach((b) => {
+            b.classList.remove("ue-btn-primary");
+            b.classList.add("ue-btn");
+          });
+          btn.classList.remove("ue-btn");
+          btn.classList.add("ue-btn-primary");
+          renderGarageModal();
+        });
+      });
+
+      function renderMissionsModal() {
+        const grid = document.getElementById("missionsGrid");
+        grid.innerHTML = "";
+
+        MISSIONS_CATALOG.forEach((m) => {
+          const card = document.createElement("div");
+          card.className = "ue-panel rounded-xl p-4 flex flex-col justify-between bg-slate-950/70 border-slate-800";
+          card.innerHTML = `
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${m.tagColor}">${m.tag}</span>
+                <span class="text-xs font-bold text-emerald-400">+$${m.baseCash.toLocaleString()} • +${m.baseXp} XP</span>
+              </div>
+              <h3 class="font-hud font-bold text-xl text-white mt-2">${m.title}</h3>
+              <p class="text-xs text-slate-300 mt-1 leading-relaxed">${m.desc}</p>
+            </div>
+            <button class="start-mission-btn ue-btn-primary mt-4 w-full py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider text-white">
+              Accept Contract
+            </button>
+          `;
+          card.querySelector(".start-mission-btn").addEventListener("click", () => startMission(m.id));
+          grid.appendChild(card);
+        });
+      }
+
+      function toggleModal(modalId) {
+        const el = document.getElementById(modalId);
+        const isHidden = el.classList.contains("hidden");
+        closeAllModals();
+        if (isHidden) {
+          el.classList.remove("hidden");
+          el.classList.add("flex");
+          if (modalId === "garageModal") {
+            inspectedVehicleId = playerState.selectedVehicleId;
+            renderGarageModal();
+          } else if (modalId === "missionsModal") {
+            renderMissionsModal();
+          }
+        }
+      }
+
+      function closeAllModals() {
+        ["garageModal", "missionsModal"].forEach((id) => {
+          const el = document.getElementById(id);
+          el.classList.add("hidden");
+          el.classList.remove("flex");
+        });
+      }
+
+      // Header & Overlay Button Listeners
+      document.getElementById("btnStartGame").addEventListener("click", () => {
+        document.getElementById("welcomeOverlay").classList.add("hidden");
+      });
+      document.getElementById("btnOpenGarage").addEventListener("click", () => toggleModal("garageModal"));
+      document.getElementById("btnCloseGarage").addEventListener("click", closeAllModals);
+      document.getElementById("btnOpenMissions").addEventListener("click", () => toggleModal("missionsModal"));
+      document.getElementById("btnCloseMissions").addEventListener("click", closeAllModals);
+      document.getElementById("btnCancelMission").addEventListener("click", () => cancelMission("Mission aborted."));
+
+      document.getElementById("btnCycleTime").addEventListener("click", () => {
+        timeIndex = (timeIndex + 1) % TIME_PRESETS.length;
+        applyEnvironmentState();
+      });
+      document.getElementById("btnCycleWeather").addEventListener("click", () => {
+        weatherIndex = (weatherIndex + 1) % WEATHER_PRESETS.length;
+        applyEnvironmentState();
+      });
+
+      document.getElementById("btnCamToggle").addEventListener("click", cycleCamera);
+      document.getElementById("btnLightsToggle").addEventListener("click", () => setVehicleLights(!lightsOn));
+      document.getElementById("btnResetCar").addEventListener("click", resetCarToNearestRoad);
+
+      document.getElementById("btnToggleTouch").addEventListener("click", () => {
+        const tc = document.getElementById("touchControls");
+        tc.classList.toggle("hidden");
+        tc.classList.toggle("md:hidden");
+      });
+
+      document.getElementById("btnDailyReward").addEventListener("click", () => {
+        const now = Date.now();
+        const cooldown = 1000 * 60 * 60 * 12; // 12h
+        if (now - playerState.lastDailyClaim < cooldown) {
+          showToast("Daily bonus already claimed! Come back later.", "info");
+          return;
+        }
+        playerState.lastDailyClaim = now;
+        awardRewards(2500, 300, "🎁 Daily Driver Bonus");
+      });
+
+      document.getElementById("btnContextAction").addEventListener("click", () => {
+        if (currentContextAction) currentContextAction();
+      });
+
+      // =========================================================================
+      // 14. MAIN SIMULATION & RENDER LOOP (60 FPS)
+      // =========================================================================
+      let lastTime = performance.now();
+      let simClock = 0;
+
+      function updatePhysics(dt) {
+        const vDef = getActiveVehicleDef();
+        const cfg = getActiveCustomCfg();
+        const stats = computeEffectiveStats(vDef, cfg);
+        const weather = WEATHER_PRESETS[weatherIndex];
+
+        const maxForwardSpeed = (stats.topSpeedKmh / 3.6) * 0.55; // Scaled world m/s
+        const maxReverseSpeed = -maxForwardSpeed * 0.35;
+        const accelForce = (12 + stats.accel * 2.4) * (carState.fuel > 0 ? 1 : 0.35);
+
+        // Acceleration & Braking
+        if (keys.up) {
+          carState.speed += accelForce * dt;
+        } else if (keys.down) {
+          if (carState.speed > 1.0) {
+            carState.speed -= accelForce * 1.9 * dt;
+          } else {
+            carState.speed -= accelForce * 0.95 * dt;
+          }
+        } else {
+          // Natural rolling resistance
+          carState.speed *= Math.pow(0.45, dt);
+          if (Math.abs(carState.speed) < 0.15) carState.speed = 0;
+        }
+
+        // Handbrake
+        if (keys.brake) {
+          carState.speed *= Math.pow(0.14, dt);
+        }
+
+        // Off-road surface penalty based on vehicle Off-Road stat
+        const isOffRoad = Math.abs(carState.x) > 330 || (carState.x < -140 && carState.z < 90);
+        const surfaceCap = isOffRoad ? 0.68 + (stats.offroad / 10) * 0.32 : 1.0;
+
+        carState.speed = Math.max(maxReverseSpeed, Math.min(maxForwardSpeed * surfaceCap, carState.speed));
+
+        // Steering
+        const targetSteer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+        carState.steerAngle += (targetSteer * 0.65 - carState.steerAngle) * Math.min(1, dt * 10);
+
+        if (Math.abs(carState.speed) > 0.25) {
+          const speedFactor = Math.min(1, Math.abs(carState.speed) / 10);
+          const turnRate = (1.35 + stats.handling * 0.14) * weather.gripMult * (keys.brake ? 1.32 : 1.0);
+          const dirSign = carState.speed >= 0 ? 1 : -1;
+          carState.heading += carState.steerAngle * turnRate * speedFactor * dirSign * dt;
+        }
+
+        // Proposed Next Position
+        const nextX = carState.x + Math.sin(carState.heading) * carState.speed * dt;
+        const nextZ = carState.z + Math.cos(carState.heading) * carState.speed * dt;
+
+        // World Boundary Clamp
+        const bound = 485;
+        let blocked = false;
+        if (Math.abs(nextX) > bound || Math.abs(nextZ) > bound) {
+          blocked = true;
+        }
+
+        // Water Deep Check (Prevent driving through river except on bridges)
+        const riverCenterZ = 165 + Math.sin(nextX * 0.009) * 28;
+        const onBridge = [-100, 0, 200].some((bx) => Math.abs(nextX - bx) < 7.2 && nextZ >= 115 && nextZ <= 211);
+        if (!onBridge && Math.abs(nextZ - riverCenterZ) < 19) {
+          blocked = true;
+        }
+
+        // Building AABB Collision Check
+        if (!blocked) {
+          const r = 1.6;
+          for (let i = 0; i < colliders.length; i++) {
+            const c = colliders[i];
+            if (Math.abs(nextX - c.x) < c.hw + r && Math.abs(nextZ - c.z) < c.hd + r) {
+              blocked = true;
+              break;
+            }
+          }
+        }
+
+        if (blocked) {
+          carState.speed = -carState.speed * 0.35;
+        } else {
+          carState.x = nextX;
+          carState.z = nextZ;
+        }
+
+        // Terrain & Bridge Elevation + Slope Pitch/Roll Alignment
+        const groundY = getDriveableHeight(carState.x, carState.z);
+        carState.y += (groundY - carState.y) * Math.min(1, dt * 16);
+
+        const aheadX = carState.x + Math.sin(carState.heading) * 2.0;
+        const aheadZ = carState.z + Math.cos(carState.heading) * 2.0;
+        const aheadY = getDriveableHeight(aheadX, aheadZ);
+        const pitch = Math.atan2(groundY - aheadY, 2.0);
+
+        playerCarGroup.position.set(carState.x, carState.y, carState.z);
+        playerCarGroup.rotation.set(pitch, carState.heading, -carState.steerAngle * Math.min(1, Math.abs(carState.speed) / 25) * 0.08);
+
+        // Wheel Spin & Front Wheel Steering Visuals
+        vehicleWheels.forEach((w, idx) => {
+          w.rotation.x += carState.speed * dt * 2.2;
+          if (idx < 2) {
+            w.rotation.y = carState.steerAngle * 0.45;
+          }
+        });
+
+        // Emergency Siren Strobe Animation
+        if (sirenLightBar) {
+          const flash = Math.sin(simClock * 16) > 0;
+          sirenLightBar.leftBeacon.material.color.setHex(flash ? sirenLightBar.leftCol : 0x1e293b);
+          sirenLightBar.rightBeacon.material.color.setHex(!flash ? sirenLightBar.rightCol : 0x1e293b);
+        }
+
+        // Fuel Consumption
+        if (Math.abs(carState.speed) > 0.5 && carState.fuel > 0) {
+          carState.fuel = Math.max(0, carState.fuel - Math.abs(carState.speed) * 0.012 * dt);
+        }
+
+        // Keep Directional Shadow Frustum centered near player
+        sunLight.target.position.set(carState.x, 0, carState.z);
+        sunLight.target.updateMatrixWorld();
+
+        // Update HUD Speedometer & Gauges
+        const displayKmh = Math.round((Math.abs(carState.speed) / maxForwardSpeed) * stats.topSpeedKmh);
+        document.getElementById("hudSpeed").textContent = displayKmh;
+        document.getElementById("hudFuelText").textContent = `${Math.ceil(carState.fuel)}%`;
+        document.getElementById("hudFuelBar").style.width = `${carState.fuel}%`;
+
+        const gear = carState.speed < -0.5 ? "R" : displayKmh === 0 ? "N" : Math.min(6, Math.floor(displayKmh / 42) + 1);
+        document.getElementById("hudGear").textContent = gear;
+
+        const rpmPct = keys.up ? Math.min(100, 25 + ((displayKmh % 45) / 45) * 75) : Math.max(10, (displayKmh / stats.topSpeedKmh) * 60);
+        document.getElementById("hudRpmBar").style.width = `${rpmPct}%`;
+
+        // Zone Indicator
+        document.getElementById("hudZoneLabel").textContent = `● ${getZoneAt(carState.x, carState.z)}`;
+      }
+
+      function updateCamera(dt) {
+        const sinH = Math.sin(carState.heading);
+        const cosH = Math.cos(carState.heading);
+
+        let targetCamPos = new THREE.Vector3();
+        let lookAtPos = new THREE.Vector3(carState.x + sinH * 8, carState.y + 1.4, carState.z + cosH * 8);
+
+        if (carState.cameraMode === 0) {
+          // Chase Cam
+          targetCamPos.set(carState.x - sinH * 9.5, carState.y + 4.2, carState.z - cosH * 9.5);
+        } else if (carState.cameraMode === 1) {
+          // Hood / Cockpit Cam
+          targetCamPos.set(carState.x + sinH * 0.6, carState.y + 1.85, carState.z + cosH * 0.6);
+          lookAtPos.set(carState.x + sinH * 24, carState.y + 1.5, carState.z + cosH * 24);
+        } else {
+          // Far Cinematic Drone Cam
+          targetCamPos.set(carState.x - sinH * 17, carState.y + 8.5, carState.z - cosH * 17);
+        }
+
+        const lerpAlpha = carState.cameraMode === 1 ? 1.0 : Math.min(1, dt * 8.5);
+        camera.position.lerp(targetCamPos, lerpAlpha);
+        camera.lookAt(lookAtPos);
+      }
+
+      function updateWorldEvents(dt) {
+        // 1) Traffic Lights Cycle
+        trafficLights.forEach((tl) => {
+          const cycle = (simClock + tl.phaseOffset) % 12;
+          tl.redMesh.material.color.setHex(cycle < 5 ? 0xef4444 : 0x450a0a);
+          tl.yellowMesh.material.color.setHex(cycle >= 5 && cycle < 6.5 ? 0xfacc15 : 0x422006);
+          tl.greenMesh.material.color.setHex(cycle >= 6.5 ? 0x22c55e : 0x052e16);
+        });
+
+        // 2) Ambient Traffic Movement
+        trafficCars.forEach((tc) => {
+          tc.route.pos += tc.route.dir * tc.speed * dt;
+          if (tc.route.pos > 310) tc.route.pos = -310;
+          if (tc.route.pos < -310) tc.route.pos = 310;
+
+          if (tc.route.axis === "x") {
+            const x = tc.route.pos;
+            const z = tc.route.fixed + (tc.route.dir > 0 ? 3.2 : -3.2);
+            tc.mesh.position.set(x, getDriveableHeight(x, z), z);
+            tc.mesh.rotation.y = tc.route.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          } else {
+            const x = tc.route.fixed + (tc.route.dir > 0 ? -3.2 : 3.2);
+            const z = tc.route.pos;
+            tc.mesh.position.set(x, getDriveableHeight(x, z), z);
+            tc.mesh.rotation.y = tc.route.dir > 0 ? 0 : Math.PI;
+          }
+        });
+
+        // 3) Rain Animation
+        if (rainSystem.visible) {
+          const arr = rainSystem.geometry.attributes.position.array;
+          for (let i = 0; i < rainCount; i++) {
+            arr[i * 3 + 1] -= 46 * dt;
+            if (arr[i * 3 + 1] < 0) {
+              arr[i * 3] = carState.x + (Math.random() - 0.5) * 150;
+              arr[i * 3 + 1] = 48;
+              arr[i * 3 + 2] = carState.z + (Math.random() - 0.5) * 150;
+            }
+          }
+          rainSystem.geometry.attributes.position.needsUpdate = true;
+        }
+
+        // 4) Landmark Discovery Check
+        landmarkMarkers.forEach(({ lm, ring }) => {
+          ring.rotation.z += dt * 1.2;
+          if (!playerState.discoveredLandmarks.includes(lm.id)) {
+            const d = Math.hypot(carState.x - lm.x, carState.z - lm.z);
+            if (d < 11) {
+              playerState.discoveredLandmarks.push(lm.id);
+              ring.material.color.setHex(0x64748b);
+              awardRewards(lm.cash, lm.xp, `★ Discovered ${lm.name}`);
+            }
+          }
+        });
+
+        // 5) Context Interactions (Gas Station & Garage Hub)
+        const promptBox = document.getElementById("contextPrompt");
+        const promptText = document.getElementById("contextPromptText");
+        currentContextAction = null;
+
+        const distGas = Math.hypot(carState.x - (gasStationPos.x + 9), carState.z - (gasStationPos.z + 2));
+        const distGarage = Math.hypot(carState.x - (garageHubPos.x - 14), carState.z - garageHubPos.z);
+
+        if (distGas < 9 && carState.fuel < 98) {
+          promptBox.classList.remove("hidden");
+          promptText.textContent = "Refuel Tank to 100% ($50)";
+          currentContextAction = () => {
+            if (playerState.money < 50) {
+              showToast("Not enough money ($50) to refuel.", "warn");
+              return;
+            }
+            playerState.money -= 50;
+            carState.fuel = 100;
+            saveGame();
+            updateHudStats();
+            showToast("⛽ Vehicle refueled to 100%!", "success");
+          };
+        } else if (distGarage < 10) {
+          promptBox.classList.remove("hidden");
+          promptText.textContent = "Open Showroom & Garage";
+          currentContextAction = () => toggleModal("garageModal");
+        } else {
+          promptBox.classList.add("hidden");
+        }
+
+        // 6) Active Mission Logic
+        if (activeMission) {
+          activeMission.timer -= dt;
+          if (activeMission.timer <= 0) {
+            cancelMission("⏱️ Time expired! Mission failed.");
+            return;
+          }
+
+          if (activeMission.type === "police") {
+            // Fleeing suspect drives along outer city ring
+            activeMission.suspectHeading += Math.sin(simClock * 0.7) * 0.45 * dt;
+            activeMission.targetX += Math.sin(activeMission.suspectHeading) * activeMission.suspectSpeed * dt;
+            activeMission.targetZ += Math.cos(activeMission.suspectHeading) * activeMission.suspectSpeed * dt;
+
+            // Keep suspect inside playable city/suburb ring
+            if (Math.abs(activeMission.targetX) > 290 || activeMission.targetZ > 95 || activeMission.targetZ < -290) {
+              activeMission.suspectHeading += Math.PI * 0.75;
+            }
+            const sy = getDriveableHeight(activeMission.targetX, activeMission.targetZ);
+            targetCarMesh.position.set(activeMission.targetX, sy, activeMission.targetZ);
+            targetCarMesh.rotation.y = activeMission.suspectHeading;
+            missionBeaconGroup.position.set(activeMission.targetX, sy + 0.2, activeMission.targetZ);
+
+            const distToSuspect = Math.hypot(activeMission.targetX - carState.x, activeMission.targetZ - carState.z);
+            if (distToSuspect < 28) {
+              activeMission.chaseProgress += 26 * dt;
+              if (activeMission.chaseProgress >= 100) {
+                const { rewardCash, rewardXp } = activeMission;
+                cancelMission();
+                awardRewards(rewardCash, rewardXp, "🚓 Suspect Intercepted");
+                return;
+              }
+            }
+          } else {
+            // Waypoint Missions (Taxi, Delivery, Recovery)
+            const wy = getDriveableHeight(activeMission.targetX, activeMission.targetZ);
+            missionBeaconGroup.position.set(activeMission.targetX, wy + 0.2, activeMission.targetZ);
+
+            if (activeMission.type === "recovery" && activeMission.stage === 2) {
+              // Towed car follows behind player
+              const towX = carState.x - Math.sin(carState.heading) * 6.5;
+              const towZ = carState.z - Math.cos(carState.heading) * 6.5;
+              targetCarMesh.position.set(towX, getDriveableHeight(towX, towZ), towZ);
+              targetCarMesh.rotation.y = carState.heading;
+            }
+
+            const dist = Math.hypot(activeMission.targetX - carState.x, activeMission.targetZ - carState.z);
+            if (dist < 10) {
+              if (activeMission.stage === 1) {
+                activeMission.stage = 2;
+                activeMission.targetX = activeMission.destX;
+                activeMission.targetZ = activeMission.destZ;
+                const msg =
+                  activeMission.type === "taxi" ? "Passenger aboard! Head to drop-off." :
+                  activeMission.type === "delivery" ? "Cargo loaded! Deliver to destination." :
+                  "Tow hook secured! Return to City Garage.";
+                showToast(msg, "info");
+              } else {
+                const { rewardCash, rewardXp, title } = activeMission;
+                cancelMission();
+                awardRewards(rewardCash, rewardXp, `✅ ${title} Complete`);
+                return;
+              }
+            }
+          }
+
+          updateMissionHud();
+        }
+      }
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        simClock += dt;
+
+        updatePhysics(dt);
+        updateCamera(dt);
+        updateWorldEvents(dt);
+        renderMinimap();
+
+        renderer.render(scene, camera);
+      }
+
+      // Responsive Window Resize Handler
+      window.addEventListener("resize", () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      // Initialize Boot State
+      window.onload = function () {
+        equipCurrentVehicle();
+        carState.y = getDriveableHeight(carState.x, carState.z);
+        applyEnvironmentState();
+        updateHudStats();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
